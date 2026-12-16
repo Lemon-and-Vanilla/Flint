@@ -43,8 +43,9 @@ Update these instead of starting new status files.
   build lands inside the (synced) project folder. After the project folder moves
   or is renamed, delete `<build folder>\release\build\flint-*` before building,
   or build scripts keep the old path.
-- Run `scripts\build-setup.ps1` by its full path (a relative one can resolve
-  against the wrong folder).
+- Run `scripts\build-setup.ps1` from inside the `Flint` folder (`cd` there first).
+  Started elsewhere it isn't found; passed as a full path through `cmd`, the spaces
+  in the folder path break the quoting.
 - **Never test on the real profile.** Test copies get `--data-dir <test folder>`.
   Reading the real profile to debug is fine; changing it is not.
 - **Install only through the owner's terminal and only while Flint is closed.**
