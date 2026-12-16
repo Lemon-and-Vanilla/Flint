@@ -51,8 +51,11 @@ was never touched.
 1. **Recovering from an engine crash.** If WebView2 itself dies, Flint logs it and
    you have to restart Flint. It could restart the engine and reload your tabs by
    itself. This is rare but would be a nice safety net.
-2. **Pages that freeze.** Chrome asks "This page isn't responding. Wait or exit?"
-   Flint shows nothing. A small bar with a "Reload" button would help.
+2. **Pages that freeze.** *Done (Dec 16):* when the page on screen stops
+   responding, Flint asks "Restart this tab?", and every tab's right-click menu has
+   **Restart tab**, which works even when Reload doesn't. The cause of the GitHub
+   tab that froze on Dec 16 wasn't found: it didn't report itself as unresponsive,
+   so if it happens again, check it while it's still stuck.
 3. **Update hosting.** Automatic updates are built but switched off until there's a
    public place to download them from. This needs your decision.
 4. **A permissions page.** A page listing the sites you've allowed (camera,

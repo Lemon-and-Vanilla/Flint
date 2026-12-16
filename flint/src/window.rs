@@ -1357,6 +1357,7 @@ impl App {
             MenuItem::new(1, "New tab to the right"),
             MenuItem::separator(),
             MenuItem::new(2, "Reload"),
+            MenuItem::new(10, "Restart tab"),
             MenuItem::new(3, "Duplicate"),
             MenuItem::new(4, if tab.pinned { "Unpin" } else { "Pin" }),
             MenuItem::new(5, if tab.muted { "Unmute site" } else { "Mute site" }),
@@ -1397,6 +1398,7 @@ impl App {
                     7 => app.close_other_tabs(wi, ti),
                     8 => app.reopen_closed_tab(wi),
                     9 => app.exec(wi, Cmd::ToggleVerticalTabs),
+                    10 => app.restart_tab(wi, ti),
                     _ => {}
                 }
             });

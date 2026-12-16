@@ -60,6 +60,9 @@ pub struct Tab {
     /// Text typed into the address bar but not yet submitted.
     pub draft: Option<String>,
     pub crashed: bool,
+    /// "Restart this tab?" is on screen, or was last answered "No" at this time.
+    pub restart_asking: bool,
+    pub restart_declined: Option<Instant>,
     /// The page has a login form (the password helper reported one).
     pub pw_form: bool,
     pub pw_signup: bool,
@@ -95,6 +98,8 @@ impl Tab {
             typed_nav: false,
             draft: None,
             crashed: false,
+            restart_asking: false,
+            restart_declined: None,
             pw_form: false,
             pw_signup: false,
             pw_username: None,
@@ -344,6 +349,56 @@ impl App {
         if target != wi {
             crate::window::bring_to_front(self.windows[target].hwnd);
         }
+    }
+
+    /// Throws away the tab's page engine and starts a fresh one on the same page.
+    /// Recovers a tab that stopped reacting, even to Reload.
+    pub fn restart_tab(&mut self, wi: usize, ti: usize) {
+        let Some(tab) = self.windows[wi].tabs.get_mut(ti) else { return };
+        log!("restarting tab {} ({})", tab.id, tab.url);
+        tab.close_view();
+        tab.restart_declined = None;
+        if self.windows[wi].active == ti {
+            // Shown again from scratch: a new view is created and loads the page.
+            self.windows[wi].active = usize::MAX;
+            self.activate_tab_fresh(wi, ti);
+        }
+        self.set_loading_spinner();
+        self.windows[wi].invalidate();
+    }
+
+    /// The engine says the page in tab `id` stopped reacting to input: offer a restart
+    /// (only for the tab on screen, once at a time, and not again soon after a "No").
+    fn offer_restart(&mut self, id: u64) {
+        let Some((wi, ti)) = self.find_tab(id) else { return };
+        if self.windows[wi].active != ti {
+            return;
+        }
+        let hwnd = self.windows[wi].hwnd;
+        let tab = &mut self.windows[wi].tabs[ti];
+        if tab.restart_asking || tab.restart_declined.is_some_and(|t| t.elapsed().as_secs() < 60) {
+            return;
+        }
+        tab.restart_asking = true;
+        let site = host_of(&tab.url).unwrap_or_else(|| "This page".into());
+        let text = HSTRING::from(format!(
+            "{site} isn't responding.\n\nRestart this tab? The page loads again from scratch; \
+             anything typed into it that wasn't sent may be lost."
+        ));
+        crate::app::after(move || {
+            use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_ICONWARNING, MB_YESNO, MessageBoxW};
+            let yes = unsafe { MessageBoxW(Some(hwnd), &text, &HSTRING::from("Page not responding"), MB_YESNO | MB_ICONWARNING) } == IDYES;
+            dispatch(move |app| {
+                let Some((wi, ti)) = app.find_tab(id) else { return };
+                let tab = &mut app.windows[wi].tabs[ti];
+                tab.restart_asking = false;
+                if yes {
+                    app.restart_tab(wi, ti);
+                } else {
+                    tab.restart_declined = Some(Instant::now());
+                }
+            });
+        });
     }
 
     pub fn duplicate_tab(&mut self, wi: usize, ti: usize) {
@@ -884,6 +939,9 @@ impl App {
             self.env = None;
             log!("engine exited; restart Flint to recover");
             return;
+        }
+        if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+            return self.offer_restart(id);
         }
         // Only the page's own process going away means the page is gone. The engine
         // recovers from a graphics or helper process exiting by itself, a crashed ad
