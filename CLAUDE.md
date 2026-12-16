@@ -1,0 +1,60 @@
+# Flint
+
+A very fast daily-driver browser for Windows 11, built in Rust on Microsoft
+WebView2 (the Edge engine), with Direct2D for its own interface. Made for the owner
+and their friends. Speed is the top priority, then privacy.
+
+## Where things stand
+
+- `PLAN.md`: the plan, the owner's choices (decisions), and what's left.
+- `PHASE0-RESULTS.md` … `PHASE5-RESULTS.md`, `OVERNIGHT-RESULTS.md`: what each
+  stage built and how it was tested (progress).
+- `REVIEW-NOTES.md`: the latest full review: what was fixed, and the "next" list
+  (known issues).
+
+Update these instead of starting new status files.
+
+## Map
+
+| Path | What |
+| --- | --- |
+| `flint/src/main.rs` | Start: crash reporter, one-Flint-at-a-time check, Windows registration |
+| `flint/src/app.rs` | The hub: one `App` holds all state; `run()` is startup and the message loop. Other files extend `App` |
+| `flint/src/window.rs`, `paint.rs`, `render.rs` | Browser windows: layout, clicks, drawing |
+| `flint/src/tab.rs` | Tabs and their web views; navigation and engine events |
+| `flint/src/omnibox.rs`, `palette.rs`, `shortcuts.rs` | Address bar, command palette, keyboard shortcuts |
+| `flint/src/internal.rs`, `pages_backend.rs`, `flint/pages/` | flint:// pages (Settings, History, Bookmarks, Passwords, Extensions) |
+| `flint/src/settings.rs`, `bookmarks.rs`, `history.rs`, `session.rs`, `favicons.rs`, `import.rs` | Saved data |
+| `flint/src/passwords.rs`, `passwords_ui.rs`, `hello.rs`, `flint/pages/autofill.js` | Password manager (DPAPI-encrypted, Windows Hello) |
+| `flint/src/blocker.rs` | Built-in ad blocker (uBlock Origin Lite) |
+| `flint/src/extensions.rs`, `ext_ui.rs`, `ext_popup.rs`, `ext_shim.js` | Chrome Web Store extensions |
+| `flint/src/updater.rs`, `winshell.rs`, `single_instance.rs`, `crash.rs` | Updates, Windows integration, single instance, crash reports |
+| `setup/` | The installer ("Flint Setup.exe"); carries a packed copy of Flint |
+| `scripts/` | `build-setup.ps1` (make the installer), `fetch-ubol.ps1` (get the ad blocker) |
+| `spike/` | The first speed experiment; not part of Flint |
+
+## Rules
+
+- **Speed is a feature.** Don't add work at startup or on every page. Window
+  appears in about 22 ms; keep it there.
+- **Keep the machine light.** Build at low priority with 2 jobs
+  (`CARGO_BUILD_JOBS=2`); run one test copy of Flint at a time.
+- **Build folder:** comes from `CARGO_TARGET_DIR`; set it before cargo, or the
+  build lands inside the (synced) project folder.
+- **Never test on the real profile.** Test copies get `--data-dir <test folder>`.
+  Reading the real profile to debug is fine; changing it is not.
+- **Install only through the owner's terminal and only while Flint is closed.**
+  Claude's own shell sees a private copy of the registry (the Claude app's), so
+  installs and default-browser checks from it are wrong. After any install test
+  from Claude's shell, check that private registry doesn't point at a test copy.
+- **Never** allow camera or microphone access, enter credentials, or trigger
+  Windows Hello on the owner's behalf.
+- Stop only processes you started, by their id.
+- Write files with LF line endings (`.ps1` files: CRLF).
+
+## Checking work
+
+- `cargo test -p flint --release` must pass.
+- For anything visible, open it in a test copy (DevTools port via
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`) and see it
+  work, not just compile.
