@@ -1,0 +1,94 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>History</title><!--COMMON-->
+<style>
+  .day { margin: 20px 0 8px; font-weight: 600; font-size: 13.5px; }
+  .time { color: var(--dim); font-size: 12.5px; width: 64px; flex: none; }
+  .row .title a { color: var(--text); text-decoration: none; }
+  .row .title a:hover { text-decoration: underline; }
+  .row input[type=checkbox] { margin: 0; }
+  .row .del { visibility: hidden; }
+  .row:hover .del { visibility: visible; }
+  #more { display: block; margin: 16px auto; }
+</style></head>
+<body><main>
+<div id="nav"></div>
+<h1>History</h1>
+<div class="search"><input type="search" id="q" placeholder="Search history" autofocus></div>
+<div class="toolbar">
+  <span id="count" class="dim small grow"></span>
+  <button id="delSel" class="danger" disabled>Delete selected</button>
+  <button id="clearAll">Clear all history…</button>
+</div>
+<div id="list"></div>
+<button id="more" hidden>Show more</button>
+</main>
+<script>
+$('#nav').append(pagesNav('history'));
+const PAGE = 150;
+let rows = [], oldest = null, query = '', selected = new Set(), seq = 0;
+const timeOf = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const render = () => {
+  const list = $('#list');
+  list.replaceChildren();
+  if (!rows.length) {
+    list.append(el('div', { class: 'card' }, el('div', { class: 'empty', text: query ? 'No history matches \u201c' + query + '\u201d.' : 'Pages you visit will appear here.' })));
+    return;
+  }
+  let day = null, card = null;
+  for (const r of rows) {
+    const d = fmtDate(r.t);
+    if (d !== day) {
+      day = d;
+      list.append(el('div', { class: 'day', text: d }));
+      card = el('div', { class: 'card' });
+      list.append(card);
+    }
+    const cb = el('input', { type: 'checkbox', title: 'Select' });
+    cb.checked = selected.has(r.url);
+    cb.onchange = () => { cb.checked ? selected.add(r.url) : selected.delete(r.url); updateSel(); };
+    card.append(el('div', { class: 'row' },
+      cb,
+      el('span', { class: 'time', text: timeOf(r.t) }),
+      favicon(r.url),
+      el('div', { class: 'grow' },
+        el('div', { class: 'title' }, el('a', { href: r.url, title: r.url, text: r.title || r.url })),
+        el('div', { class: 'sub', text: hostOf(r.url) })),
+      el('button', { class: 'icon del', title: 'Remove from history', text: '\uE711', onclick: () => remove([r.url]) })));
+  }
+};
+const updateSel = () => {
+  $('#delSel').disabled = selected.size === 0;
+  $('#delSel').textContent = selected.size ? 'Delete selected (' + selected.size + ')' : 'Delete selected';
+};
+const fetchPage = async (reset) => {
+  const my = ++seq;
+  const r = await flint.call('list', { q: query, before: reset || oldest === null ? 9007199254740991 : oldest, limit: PAGE });
+  if (my !== seq || !r) return;
+  rows = reset ? r.rows : rows.concat(r.rows);
+  oldest = rows.length ? rows[rows.length - 1].t : null;
+  $('#more').hidden = r.rows.length < PAGE;
+  $('#count').textContent = query ? rows.length + (r.rows.length < PAGE ? '' : '+') + ' results' : '';
+  render();
+};
+const remove = async (urls) => {
+  await flint.call('delete', { urls });
+  rows = rows.filter((r) => !urls.includes(r.url));
+  urls.forEach((u) => selected.delete(u));
+  updateSel();
+  render();
+  toast(urls.length === 1 ? 'Removed from history' : urls.length + ' pages removed');
+};
+let timer = 0;
+$('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { query = e.target.value.trim(); fetchPage(true); }, 120); };
+$('#more').onclick = () => fetchPage(false);
+$('#delSel').onclick = () => remove([...selected]);
+$('#clearAll').onclick = async () => {
+  if (!confirm('Delete all browsing history? This can\u2019t be undone.')) return;
+  await flint.call('clear');
+  selected.clear(); updateSel();
+  fetchPage(true);
+  toast('History cleared');
+};
+fetchPage(true);
+</script>
+</body></html>

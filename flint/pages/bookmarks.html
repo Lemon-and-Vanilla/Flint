@@ -1,0 +1,176 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bookmarks</title><!--COMMON-->
+<style>
+  main { max-width: 1080px; }
+  .layout { display: grid; grid-template-columns: 250px 1fr; gap: 18px; align-items: start; }
+  .tree { padding: 6px; }
+  .tree .node { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tree .node:hover { background: var(--hover); }
+  .tree .node.on { background: var(--hover); font-weight: 600; }
+  .tree .node .glyph { color: var(--dim); flex: none; }
+  .tree .node span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .tree .node.drop, .row.drop-into { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .row.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+  .row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+  .row[draggable=true] { cursor: grab; }
+  .row .acts { display: flex; gap: 2px; visibility: hidden; }
+  .row:hover .acts { visibility: visible; }
+  .crumbs { font-size: 13px; color: var(--dim); margin-bottom: 10px; }
+  .crumbs a { color: var(--dim); text-decoration: none; cursor: pointer; }
+  .crumbs a:hover { color: var(--text); text-decoration: underline; }
+  .folder-icon { width: 16px; text-align: center; color: var(--dim); }
+</style></head>
+<body><main>
+<div id="nav"></div>
+<h1>Bookmarks</h1>
+<div class="search"><input type="search" id="q" placeholder="Search bookmarks"></div>
+<div class="layout">
+  <div class="card tree" id="tree"></div>
+  <div>
+    <div class="toolbar"><div class="crumbs grow" id="crumbs"></div>
+      <button id="addLink">Add bookmark</button><button id="addFolder">Add folder</button></div>
+    <div class="card" id="items"></div>
+    <p class="dim small">Drag bookmarks to reorder them, or onto a folder to move them there.</p>
+  </div>
+</div>
+</main>
+<script>
+$('#nav').append(pagesNav('bookmarks'));
+let data = { bar: [], other: [] }, current = 'bar', query = '', dragId = null;
+const roots = () => [['bar', 'Bookmarks bar', data.bar], ['other', 'Other bookmarks', data.other]];
+const index = () => {
+  // id -> {node, parent (key), list}
+  const map = new Map();
+  const walk = (list, parent) => list.forEach((n, i) => { map.set(n.id, { node: n, parent, list, i }); if (n.url == null) walk(n.children, n.id); });
+  roots().forEach(([k, , list]) => walk(list, k));
+  return map;
+};
+let idx = new Map();
+const childrenOf = (key) => key === 'bar' ? data.bar : key === 'other' ? data.other : (idx.get(key) ? idx.get(key).node.children : []);
+const nameOf = (key) => key === 'bar' ? 'Bookmarks bar' : key === 'other' ? 'Other bookmarks' : (idx.get(key) ? idx.get(key).node.title || 'Untitled folder' : '');
+const pathOf = (key) => { const p = []; let k = key; while (k !== undefined && k !== null) { p.unshift(k); const e = idx.get(k); k = e ? e.parent : null; } return p; };
+const isInside = (folderId, maybeChild) => { let k = maybeChild; while (k && typeof k === 'number') { if (k === folderId) return true; const e = idx.get(k); k = e ? e.parent : null; } return false; };
+
+const load = async () => {
+  const r = await flint.call('tree');
+  if (!r) return;
+  const norm = (list) => list.forEach((n) => { n.children = n.children || []; norm(n.children); });
+  norm(r.bar = r.bar || []); norm(r.other = r.other || []);
+  data = r;
+  idx = index();
+  if (typeof current === 'number' && !idx.has(current)) current = 'bar';
+  render();
+};
+const call = async (cmd, args) => { const r = await flint.call(cmd, args); await load(); return r && r.ok; };
+
+const dropTarget = (elm, onDrop) => {
+  elm.addEventListener('dragover', (e) => { if (dragId === null) return; e.preventDefault(); elm.classList.add('drop'); });
+  elm.addEventListener('dragleave', () => elm.classList.remove('drop'));
+  elm.addEventListener('drop', (e) => { e.preventDefault(); elm.classList.remove('drop'); if (dragId !== null) onDrop(dragId); });
+};
+
+const renderTree = () => {
+  const tree = $('#tree');
+  tree.replaceChildren();
+  const add = (key, label, depth, glyph) => {
+    const n = el('div', { class: 'node' + (key === current && !query ? ' on' : ''), style: 'padding-left:' + (8 + depth * 16) + 'px', title: label },
+      el('span', { class: 'glyph', text: glyph }), el('span', { text: label }));
+    n.onclick = () => { query = ''; $('#q').value = ''; current = key; render(); };
+    dropTarget(n, (id) => { if (key === id || isInside(id, key)) return toast('A folder can\u2019t go inside itself'); call('move', { id, parent: key, index: childrenOf(key).length }); });
+    tree.append(n);
+  };
+  const walk = (list, depth) => list.forEach((n) => { if (n.url == null) { add(n.id, n.title || 'Untitled folder', depth, '\uE8B7'); walk(n.children, depth + 1); } });
+  add('bar', 'Bookmarks bar', 0, '\uE728'); walk(data.bar, 1);
+  add('other', 'Other bookmarks', 0, '\uE8B7'); walk(data.other, 1);
+};
+
+const editNode = async (n) => {
+  const folder = n.url == null;
+  const fields = folder ? [{ name: 'title', label: 'Name', value: n.title }] : [{ name: 'title', label: 'Name', value: n.title }, { name: 'url', label: 'Address', value: n.url }];
+  const v = await askDialog(folder ? 'Rename folder' : 'Edit bookmark', fields);
+  if (v) call('edit', { id: n.id, title: v.title, url: folder ? undefined : v.url });
+};
+const deleteNode = async (n) => {
+  const count = (x) => x.url != null ? 1 : x.children.reduce((s, c) => s + count(c), 0);
+  if (n.url == null && n.children.length && !confirm('Delete the folder \u201c' + (n.title || 'Untitled folder') + '\u201d and the ' + count(n) + ' bookmarks in it?')) return;
+  if (await call('delete', { id: n.id })) toast('Deleted');
+};
+
+const row = (n, parentKey, i, showPath) => {
+  const folder = n.url == null;
+  const r = el('div', { class: 'row' + (folder ? ' link' : ''), draggable: query ? 'false' : 'true' },
+    folder ? el('span', { class: 'folder-icon glyph', text: '\uE8B7' }) : favicon(n.url),
+    el('div', { class: 'grow' },
+      el('div', { class: 'title' }, folder ? el('span', { text: n.title || 'Untitled folder' }) : el('a', { href: n.url, text: n.title || n.url, style: 'color:var(--text);text-decoration:none', title: n.url })),
+      el('div', { class: 'sub', text: folder ? n.children.length + (n.children.length === 1 ? ' item' : ' items') : (showPath ? nameOf(parentKey) + ' \u00b7 ' : '') + hostOf(n.url) })),
+    el('div', { class: 'acts' },
+      el('button', { class: 'icon', title: folder ? 'Rename' : 'Edit', text: '\uE70F', onclick: (e) => { e.stopPropagation(); editNode(n); } }),
+      el('button', { class: 'icon', title: 'Delete', text: '\uE74D', onclick: (e) => { e.stopPropagation(); deleteNode(n); } })));
+  if (folder) r.onclick = () => { current = n.id; render(); };
+  r.addEventListener('dragstart', (e) => { dragId = n.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', n.url || n.title); });
+  r.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.drop-before,.drop-after,.drop-into').forEach((x) => x.classList.remove('drop-before', 'drop-after', 'drop-into')); });
+  const zone = (e) => {
+    const b = r.getBoundingClientRect(), y = (e.clientY - b.top) / b.height;
+    if (folder && y > 0.3 && y < 0.7) return 'into';
+    return y < 0.5 ? 'before' : 'after';
+  };
+  r.addEventListener('dragover', (e) => {
+    if (dragId === null || dragId === n.id || query) return;
+    e.preventDefault();
+    r.classList.remove('drop-before', 'drop-after', 'drop-into');
+    r.classList.add('drop-' + zone(e));
+  });
+  r.addEventListener('dragleave', () => r.classList.remove('drop-before', 'drop-after', 'drop-into'));
+  r.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const z = zone(e);
+    r.classList.remove('drop-before', 'drop-after', 'drop-into');
+    const id = dragId;
+    if (id === null || id === n.id) return;
+    if (z === 'into') {
+      if (isInside(id, n.id)) return toast('A folder can\u2019t go inside itself');
+      return call('move', { id, parent: n.id, index: n.children.length });
+    }
+    if (typeof parentKey === 'number' && isInside(id, parentKey)) return toast('A folder can\u2019t go inside itself');
+    call('move', { id, parent: parentKey, index: z === 'before' ? i : i + 1 });
+  });
+  return r;
+};
+
+const renderItems = () => {
+  const items = $('#items'), crumbs = $('#crumbs');
+  items.replaceChildren();
+  crumbs.replaceChildren();
+  if (query) {
+    crumbs.textContent = 'Search results';
+    const q = query.toLowerCase(), found = [];
+    idx.forEach((e) => { const n = e.node; if (n.url != null && ((n.title || '').toLowerCase().includes(q) || n.url.toLowerCase().includes(q))) found.push(e); });
+    found.forEach((e) => items.append(row(e.node, e.parent, e.i, true)));
+    if (!found.length) items.append(el('div', { class: 'empty', text: 'No bookmarks match \u201c' + query + '\u201d.' }));
+    return;
+  }
+  pathOf(current).forEach((k, i, all) => {
+    if (i) crumbs.append(' \u203a ');
+    const a = el('a', { text: nameOf(k) });
+    if (i < all.length - 1) a.onclick = () => { current = k; render(); }; else a.style.color = 'var(--text)';
+    crumbs.append(a);
+  });
+  const list = childrenOf(current);
+  list.forEach((n, i) => items.append(row(n, current, i, false)));
+  if (!list.length) items.append(el('div', { class: 'empty', text: 'This folder is empty. Drag bookmarks here, or add one.' }));
+};
+const render = () => { renderTree(); renderItems(); };
+
+$('#q').oninput = (e) => { query = e.target.value.trim(); render(); };
+$('#addLink').onclick = async () => {
+  const v = await askDialog('Add bookmark', [{ name: 'title', label: 'Name' }, { name: 'url', label: 'Address', placeholder: 'example.com' }], 'Add');
+  if (v && v.url.trim()) call('add', { parent: query ? 'bar' : current, title: v.title, url: v.url });
+};
+$('#addFolder').onclick = async () => {
+  const v = await askDialog('Add folder', [{ name: 'title', label: 'Name', value: 'New folder' }], 'Add');
+  if (v) call('add', { parent: query ? 'bar' : current, title: v.title || 'New folder' });
+};
+flint.onEvent(load);
+load();
+</script>
+</body></html>

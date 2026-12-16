@@ -1,0 +1,23 @@
+[package]
+name = "flint-setup"
+version = "0.1.0"
+edition = "2024"
+description = "Flint Setup: installs Flint for the current user"
+
+[[bin]]
+name = "flint-setup"
+path = "src/main.rs"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+embed-resource = "3"

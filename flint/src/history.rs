@@ -1,0 +1,169 @@
+//! Browsing history in SQLite, used for address bar suggestions.
+
+use std::path::Path;
+
+use rusqlite::{Connection, params};
+
+use crate::util::{now_secs, strip_scheme};
+
+pub struct History {
+    db: Connection,
+}
+
+#[derive(Clone, Debug)]
+pub struct HistoryMatch {
+    pub url: String,
+    pub title: String,
+    pub score: f64,
+    /// The input is a prefix of the URL (after "https://www.").
+    pub prefix: bool,
+}
+
+impl History {
+    pub fn open(path: &Path) -> rusqlite::Result<History> {
+        let db = Connection::open(path)?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             CREATE TABLE IF NOT EXISTS urls (
+                 id INTEGER PRIMARY KEY,
+                 url TEXT NOT NULL UNIQUE,
+                 title TEXT NOT NULL DEFAULT '',
+                 visit_count INTEGER NOT NULL DEFAULT 0,
+                 typed_count INTEGER NOT NULL DEFAULT 0,
+                 last_visit INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE INDEX IF NOT EXISTS urls_last_visit ON urls(last_visit DESC);",
+        )?;
+        Ok(History { db })
+    }
+
+    pub fn record_visit(&self, url: &str, title: &str, typed: bool) {
+        let r = self.db.execute(
+            "INSERT INTO urls (url, title, visit_count, typed_count, last_visit) VALUES (?1, ?2, 1, ?3, ?4)
+             ON CONFLICT(url) DO UPDATE SET
+                 visit_count = visit_count + 1,
+                 typed_count = typed_count + ?3,
+                 last_visit = ?4,
+                 title = CASE WHEN ?2 = '' THEN title ELSE ?2 END",
+            params![url, title, typed as i64, now_secs()],
+        );
+        if let Err(e) = r {
+            crate::log!("history: record failed: {e}");
+        }
+    }
+
+    pub fn update_title(&self, url: &str, title: &str) {
+        let _ = self.db.execute("UPDATE urls SET title = ?2 WHERE url = ?1", params![url, title]);
+    }
+
+    /// Merges history brought over from another browser: (url, title, visits, typed,
+    /// last visit). Importing the same data twice doesn't double the counts.
+    pub fn import(&self, rows: &[(String, String, i64, i64, i64)]) -> rusqlite::Result<usize> {
+        let _ = self.db.busy_timeout(std::time::Duration::from_secs(10));
+        let tx = self.db.unchecked_transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO urls (url, title, visit_count, typed_count, last_visit) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(url) DO UPDATE SET
+                     visit_count = max(visit_count, ?3),
+                     typed_count = max(typed_count, ?4),
+                     last_visit = max(last_visit, ?5),
+                     title = CASE WHEN title = '' THEN ?2 ELSE title END",
+            )?;
+            for (url, title, visits, typed, last) in rows {
+                stmt.execute(params![url, title, visits, typed, last])?;
+            }
+        }
+        tx.commit()?;
+        Ok(rows.len())
+    }
+
+    /// Pages for the History page: newest first, visited before `before` (seconds), optionally
+    /// matching `query`. Returns (url, title, last visit).
+    pub fn list(&self, query: &str, before: i64, limit: usize) -> Vec<(String, String, i64)> {
+        let like = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let Ok(mut stmt) = self.db.prepare_cached(
+            "SELECT url, title, last_visit FROM urls
+             WHERE last_visit < ?1 AND (?2 = '%%' OR url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\')
+             ORDER BY last_visit DESC LIMIT ?3",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(params![before, like, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default()
+    }
+
+    pub fn delete(&self, url: &str) {
+        let _ = self.db.execute("DELETE FROM urls WHERE url = ?1", params![url]);
+    }
+
+    /// Deletes pages visited since `since` (seconds; 0 = everything).
+    pub fn clear_since(&self, since: i64) {
+        let _ = self.db.execute("DELETE FROM urls WHERE last_visit >= ?1", params![since]);
+    }
+
+    /// Best matches for what the user typed, highest score first.
+    pub fn suggest(&self, input: &str, limit: usize) -> Vec<HistoryMatch> {
+        let input = input.trim().to_lowercase();
+        if input.is_empty() {
+            return Vec::new();
+        }
+        let like = format!("%{}%", input.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        let mut stmt = match self.db.prepare_cached(
+            "SELECT url, title, visit_count, typed_count, last_visit FROM urls
+             WHERE url LIKE ?1 ESCAPE '\\' OR title LIKE ?1 ESCAPE '\\'
+             ORDER BY last_visit DESC LIMIT 300",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let now = now_secs();
+        let rows = stmt.query_map(params![like], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, i64>(4)?,
+            ))
+        });
+        let Ok(rows) = rows else { return Vec::new() };
+        let mut out: Vec<HistoryMatch> = rows
+            .flatten()
+            .map(|(url, title, visits, typed, last)| {
+                let stripped = strip_scheme(&url).to_lowercase();
+                let prefix = stripped.starts_with(&input);
+                let age_days = ((now - last).max(0) as f64) / 86_400.0;
+                let recency = 1.0 / (1.0 + age_days / 7.0);
+                let frequency = (visits as f64 + 3.0 * typed as f64).ln_1p();
+                let mut score = frequency * (0.5 + recency);
+                if prefix {
+                    score *= 3.0;
+                    // Prefer short URLs (site roots) for prefix matches.
+                    score /= 1.0 + (stripped.len().saturating_sub(input.len()) as f64) / 40.0;
+                }
+                HistoryMatch { url, title, score, prefix }
+            })
+            .collect();
+        out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        out.truncate(limit);
+        out
+    }
+
+    /// The best URL to complete inline as the user types (Chrome-style).
+    pub fn inline_completion(&self, input: &str) -> Option<HistoryMatch> {
+        let input_l = input.trim().to_lowercase();
+        if input_l.is_empty() || input_l.contains(' ') {
+            return None;
+        }
+        let matches = self.suggest(&input_l, 20);
+        // Prefer a site root ("example.com/") that matches, then any prefix match.
+        let root = matches.iter().find(|m| {
+            let s = strip_scheme(&m.url).to_lowercase();
+            s.starts_with(&input_l) && s.trim_end_matches('/').split('/').count() == 1
+        });
+        root.or_else(|| matches.iter().find(|m| m.prefix)).cloned()
+    }
+}

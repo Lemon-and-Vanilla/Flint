@@ -1,0 +1,232 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Settings</title><!--COMMON-->
+<style>
+  .row label { flex: 1; }
+  .row select { min-width: 180px; }
+  .clear-opts label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row.col { flex-direction: column; align-items: stretch; gap: 10px; padding-bottom: 14px; }
+  .seg { display: inline-flex; border: 1px solid var(--field-line); border-radius: 6px; overflow: hidden; flex: none; }
+  .seg button { border: 0; border-radius: 0; border-left: 1px solid var(--field-line); min-height: 30px; padding: 4px 14px; background: transparent; }
+  .seg button:first-child { border-left: 0; }
+  .seg button.on { background: var(--accent); color: var(--accent-text); }
+  .choices { display: flex; flex-wrap: wrap; gap: 12px; }
+  .choice { background: none; border: 0; padding: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); cursor: pointer; }
+  .choice:hover { background: none; color: var(--text); }
+  .choice .pic { border-radius: 8px; border: 1px solid var(--line); outline: 2px solid transparent; outline-offset: 2px; overflow: hidden; position: relative; }
+  .choice:hover .pic { border-color: var(--dim); }
+  .choice.on { color: var(--text); font-weight: 600; }
+  .choice.on .pic { outline-color: var(--accent); }
+  /* Little pictures of the two tab layouts. */
+  .layout-pic { width: 150px; height: 92px; background: var(--bg); display: grid; }
+  .layout-pic i { position: absolute; display: block; border-radius: 3px; background: var(--dim); opacity: .35; }
+  .layout-pic .page { position: absolute; background: var(--card); border: 1px solid var(--line); border-radius: 3px; }
+  /* Theme previews. */
+  .theme-pic { width: 100px; height: 66px; }
+  .theme-pic .frame { position: absolute; inset: 0 0 auto 0; height: 22px; }
+  .theme-pic .bar { position: absolute; inset: 22px 0 0 0; }
+  .theme-pic .tab { position: absolute; left: 8px; top: 7px; width: 40px; height: 15px; border-radius: 4px 4px 0 0; }
+  .theme-pic .omni { position: absolute; left: 8px; right: 8px; top: 30px; height: 12px; border-radius: 6px; }
+  .theme-pic .dot { position: absolute; right: 8px; bottom: 8px; width: 12px; height: 12px; border-radius: 50%; }
+  .swatch { width: 34px; height: 34px; border-radius: 50%; border: 0; padding: 0; min-height: 0; outline: 2px solid transparent; outline-offset: 2px; cursor: pointer; position: relative; }
+  .swatch:hover { filter: brightness(1.1); }
+  .swatch.on { outline-color: var(--text); }
+  .swatch-wrap { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); width: 52px; text-align: center; }
+  .swatch.custom { background: conic-gradient(#f44, #fd4, #4d4, #4df, #44f, #f4f, #f44); }
+  .swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+</style></head>
+<body><main>
+<div id="nav"></div>
+<h1>Settings</h1>
+
+<h2>Search</h2>
+<div class="card">
+  <div class="row"><label for="engine">Search engine used in the address bar</label><select id="engine"></select></div>
+</div>
+
+<h2>Appearance</h2>
+<div class="card">
+  <div class="row col"><div>Where the tabs go <span class="dim small">(switch any time with Ctrl+Shift+,)</span></div>
+    <div class="choices" id="tab_layout">
+      <button class="choice" data-v="top"><div class="pic layout-pic"><i style="left:8px;top:7px;width:30px;height:9px"></i><i style="left:42px;top:7px;width:30px;height:9px"></i><i style="left:76px;top:7px;width:30px;height:9px"></i><i style="left:8px;top:22px;width:134px;height:8px;opacity:.2"></i><div class="page" style="left:6px;top:35px;right:6px;bottom:6px"></div></div>Tabs on top</button>
+      <button class="choice" data-v="vertical"><div class="pic layout-pic"><i style="left:8px;top:7px;width:134px;height:8px;opacity:.2"></i><i style="left:8px;top:22px;width:34px;height:8px"></i><i style="left:8px;top:34px;width:34px;height:8px"></i><i style="left:8px;top:46px;width:34px;height:8px"></i><i style="left:8px;top:58px;width:34px;height:8px"></i><div class="page" style="left:48px;top:21px;right:6px;bottom:6px"></div></div>Tabs on the side</button>
+    </div>
+  </div>
+  <div class="row"><div class="grow">Light or dark</div>
+    <div class="seg" id="theme_mode"><button data-v="system">Like Windows</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="row col"><div>Theme</div><div class="choices" id="presets"></div></div>
+  <div class="row col"><div>Accent color <span class="dim small">(highlights, buttons and the focus ring)</span></div><div class="choices" id="accents"></div></div>
+  <div class="row"><div class="grow">Size of tabs and toolbar<div class="sub">Compact gives pages a little more room.</div></div>
+    <div class="seg" id="density"><button data-v="comfortable">Comfortable</button><button data-v="compact">Compact</button></div></div>
+  <div class="row"><label for="show_bookmarks_bar">Show bookmarks bar <span class="dim small">(Ctrl+Shift+B)</span></label><input type="checkbox" class="switch" id="show_bookmarks_bar"></div>
+</div>
+
+<h2>Toolbar buttons</h2>
+<div class="card" id="toolbar"></div>
+
+<h2>On startup</h2>
+<div class="card">
+  <div class="row"><label for="restore_session">Reopen the tabs from last time</label><input type="checkbox" class="switch" id="restore_session"></div>
+</div>
+
+<h2>Tab sleeping</h2>
+<div class="card">
+  <div class="row"><label for="suspend_minutes">Freeze background tabs after<div class="sub">A frozen tab keeps its place but stops using the processor.</div></label>
+    <select id="suspend_minutes"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="0">Never</option></select></div>
+  <div class="row"><label for="discard_minutes">Unload background tabs after<div class="sub">An unloaded tab frees its memory and reloads when you click it. Pinned and playing tabs are never unloaded.</div></label>
+    <select id="discard_minutes"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option><option value="0">Never</option></select></div>
+</div>
+
+<h2>Passwords</h2>
+<div class="card">
+  <div class="row"><label for="offer_save_passwords">Offer to save passwords</label><input type="checkbox" class="switch" id="offer_save_passwords"></div>
+  <div class="row"><label for="autofill_passwords">Fill in saved passwords automatically</label><input type="checkbox" class="switch" id="autofill_passwords"></div>
+  <div class="row"><label for="hello_before_fill">Ask for Windows Hello before filling a password</label><input type="checkbox" class="switch" id="hello_before_fill"></div>
+  <div class="row link" onclick="location.href='flint://passwords'"><div class="grow">Manage saved passwords</div><span class="glyph dim">&#xE76C;</span></div>
+</div>
+
+<h2>Default browser</h2>
+<div class="card">
+  <div class="row"><div class="grow">Open links, web pages and PDFs with Flint<div class="sub" id="default_sub"></div></div><button id="make_default">Make default…</button></div>
+</div>
+
+<h2>Your data</h2>
+<div class="card">
+  <div class="row"><div class="grow">Import bookmarks and history<div class="sub">From Opera GX, Chrome or Edge.</div></div><button id="import">Import…</button></div>
+  <div class="row"><div class="grow">Clear browsing data<div class="sub">History, cookies and site data, or cached files.</div></div><button id="clear">Clear…</button></div>
+</div>
+
+<h2>About</h2>
+<div class="card">
+  <div class="row"><div class="grow">Flint <span id="version"></span><div class="sub" id="blocker"></div></div></div>
+  <div class="row"><div class="grow">Updates<div class="sub" id="update_sub"></div></div><button id="check_updates">Check now</button></div>
+</div>
+</main>
+<dialog id="clearDialog"><form method="dialog">
+  <h3>Clear browsing data</h3>
+  <label class="dim">Time range</label>
+  <select id="range" style="width:100%"><option value="hour">Last hour</option><option value="day">Last 24 hours</option><option value="week">Last 7 days</option><option value="all" selected>All time</option></select>
+  <div class="clear-opts" style="margin-top:12px">
+    <label><input type="checkbox" id="c_history" checked> Browsing history</label>
+    <label><input type="checkbox" id="c_cookies"> Cookies and site data <span class="dim small">(signs you out of most sites)</span></label>
+    <label><input type="checkbox" id="c_cache" checked> Cached images and files</label>
+  </div>
+  <div class="actions"><button type="button" onclick="this.closest('dialog').close()">Cancel</button><button class="primary" value="ok">Clear data</button></div>
+</form></dialog>
+<script>
+$('#nav').append(pagesNav('settings'));
+const set = async (key, value) => {
+  const r = await flint.call('set', { key, value });
+  if (r && r.ok) toast('Saved');
+};
+const load = async () => {
+  const s = await flint.call('get');
+  if (!s) return;
+  const engine = $('#engine');
+  engine.replaceChildren(...s.engines.map((e) => el('option', { value: e.id, text: e.name })));
+  engine.value = s.search_engine;
+  for (const k of ['show_bookmarks_bar', 'restore_session', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill']) $('#' + k).checked = s[k];
+  for (const k of ['suspend_minutes', 'discard_minutes']) {
+    const sel = $('#' + k);
+    if (![...sel.options].some((o) => o.value == s[k])) sel.append(el('option', { value: s[k], text: s[k] + ' minutes' }));
+    sel.value = String(s[k]);
+  }
+  // The accent may have just changed: use it on this page straight away.
+  document.documentElement.style.setProperty('--accent', s.accent_color, 'important');
+  document.documentElement.style.setProperty('--accent-text', s.accent_text, 'important');
+  for (const k of ['tab_layout', 'theme_mode', 'density'])
+    for (const b of $('#' + k).children) b.classList.toggle('on', b.dataset.v === s[k]);
+  $('#presets').replaceChildren(...s.presets.map((p) => {
+    const pic = el('div', { class: 'pic theme-pic' });
+    pic.append(
+      el('div', { class: 'frame', style: 'background:' + p.frame }),
+      el('div', { class: 'bar', style: 'background:' + p.toolbar }),
+      el('div', { class: 'tab', style: 'background:' + p.toolbar }),
+      el('div', { class: 'omni', style: 'background:' + p.omnibox }),
+      el('div', { class: 'dot', style: 'background:' + p.accent }));
+    const b = el('button', { class: 'choice' + (p.id === s.theme_preset ? ' on' : '') });
+    b.append(pic, p.name);
+    b.onclick = () => set('theme_preset', p.id);
+    return b;
+  }));
+  const accents = [['', 'Windows', s.windows_accent], ['#f26b1d', 'Flint'], ['#0067c0', 'Blue'], ['#8b5cf6', 'Purple'], ['#e5487a', 'Pink'],
+    ['#d13438', 'Red'], ['#16a34a', 'Green'], ['#0f9d9a', 'Teal'], ['#ca8a04', 'Gold']];
+  const known = accents.some(([v]) => v === s.accent);
+  const swatches = accents.map(([v, name, color]) => {
+    const b = el('button', { class: 'swatch' + (v === s.accent ? ' on' : ''), style: 'background:' + (color || v), title: name });
+    b.onclick = () => set('accent', v);
+    const wrap = el('div', { class: 'swatch-wrap' });
+    wrap.append(b, name);
+    return wrap;
+  });
+  const custom = el('div', { class: 'swatch custom' + (known ? '' : ' on'), title: 'Pick any color' });
+  if (!known) custom.style.background = s.accent;
+  const picker = el('input', { type: 'color', value: known ? '#f26b1d' : s.accent });
+  picker.onchange = (e) => set('accent', e.target.value);
+  custom.append(picker);
+  const cwrap = el('div', { class: 'swatch-wrap' });
+  cwrap.append(custom, 'Custom');
+  $('#accents').replaceChildren(...swatches, cwrap);
+  $('#toolbar').replaceChildren(...s.toolbar.map((t) => {
+    const sw = el('input', { type: 'checkbox', class: 'switch', id: 'tb_' + t.id });
+    sw.checked = t.shown;
+    sw.onchange = (e) => set('toolbar_' + t.id, e.target.checked);
+    const row = el('div', { class: 'row' });
+    row.append(el('label', { for: 'tb_' + t.id, text: t.name }), sw);
+    return row;
+  }));
+  $('#version').textContent = s.version;
+  $('#make_default').hidden = s.is_default || !s.installed;
+  $('#default_sub').textContent = s.is_default ? 'Flint is your default browser.'
+    : s.installed ? 'Opens Windows Settings: choose \u201cSet default\u201d on Flint\u2019s page.'
+    : 'Available in the installed copy of Flint.';
+  showUpdate(s.update);
+  $('#blocker').textContent = s.blocker_version ? 'Ad and tracker blocking by uBlock Origin Lite ' + s.blocker_version : 'Ad and tracker blocking is not installed';
+};
+for (const k of ['tab_layout', 'theme_mode', 'density'])
+  for (const b of $('#' + k).children) b.onclick = () => set(k, b.dataset.v);
+$('#engine').onchange = (e) => set('search_engine', e.target.value);
+for (const k of ['show_bookmarks_bar', 'restore_session', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill'])
+  $('#' + k).onchange = (e) => set(k, e.target.checked);
+for (const k of ['suspend_minutes', 'discard_minutes'])
+  $('#' + k).onchange = (e) => set(k, Number(e.target.value));
+const ago = (secs) => {
+  const m = Math.max(0, Math.round((Date.now() / 1000 - secs) / 60));
+  return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' days ago';
+};
+let updatePoll = 0;
+const showUpdate = (u) => {
+  if (!u) return;
+  $('#check_updates').hidden = !u.enabled;
+  $('#check_updates').disabled = u.checking;
+  $('#update_sub').textContent = !u.installed ? 'Only the installed copy of Flint updates itself.'
+    : !u.enabled ? 'Automatic updates aren\u2019t switched on yet.'
+    : u.checking ? 'Checking\u2026'
+    : u.pending ? 'Version ' + u.pending + ' is ready. It installs when you close Flint.'
+    : u.error ? 'Couldn\u2019t check for updates: ' + u.error
+    : u.last_check ? 'Flint is up to date (checked ' + ago(u.last_check) + ').'
+    : 'Flint checks for updates automatically.';
+  clearTimeout(updatePoll);
+  if (u.checking) updatePoll = setTimeout(async () => { const s = await flint.call('get'); if (s) showUpdate(s.update); }, 1000);
+};
+$('#check_updates').onclick = async () => {
+  await flint.call('check_updates');
+  showUpdate({ ...(await flint.call('get')).update, checking: true });
+};
+$('#import').onclick = () => flint.call('import');
+$('#make_default').onclick = () => flint.call('make_default');
+// Coming back from Windows Settings: show whether Flint is now the default.
+window.addEventListener('focus', load);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+$('#clear').onclick = () => $('#clearDialog').showModal();
+$('#clearDialog').addEventListener('close', async () => {
+  const d = $('#clearDialog');
+  if (d.returnValue !== 'ok') return;
+  d.returnValue = '';
+  toast('Clearing…');
+  const r = await flint.call('clear', { range: $('#range').value, history: $('#c_history').checked, cookies: $('#c_cookies').checked, cache: $('#c_cache').checked });
+  toast(r && r.ok ? 'Browsing data cleared' : 'Couldn\u2019t clear everything');
+});
+flint.onEvent(load);
+load();
+</script>
+</body></html>

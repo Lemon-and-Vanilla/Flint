@@ -1,0 +1,290 @@
+//! What the Settings, History and Bookmarks pages can ask Flint to do.
+
+use serde_json::{Value, json};
+use webview2_com::{ClearBrowsingDataCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+use windows::{
+    Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos},
+    core::Interface,
+};
+
+use crate::{
+    app::App,
+    bookmarks::Parent,
+    settings::{SEARCH_ENGINES, TOOLBAR_BUTTONS},
+    theme::{PRESETS, Theme},
+    util::now_secs,
+};
+
+fn parent_of(v: &Value) -> Option<Parent> {
+    match v {
+        Value::String(s) if s == "bar" => Some(Parent::Bar),
+        Value::String(s) if s == "other" => Some(Parent::Other),
+        Value::Number(n) => n.as_u64().map(Parent::Folder),
+        _ => None,
+    }
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> &'a str {
+    args.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+impl App {
+    fn settings_json(&self) -> Value {
+        let s = &self.settings;
+        json!({
+            "show_bookmarks_bar": s.show_bookmarks_bar,
+            "search_engine": s.search_engine,
+            "engines": SEARCH_ENGINES.iter().map(|(id, name, _)| json!({"id": id, "name": name})).collect::<Vec<_>>(),
+            "restore_session": s.restore_session,
+            "suspend_minutes": s.suspend_minutes,
+            "discard_minutes": s.discard_minutes,
+            "offer_save_passwords": s.offer_save_passwords,
+            "autofill_passwords": s.autofill_passwords,
+            "hello_before_fill": s.hello_before_fill,
+            "tab_layout": s.tab_layout,
+            "sidebar_collapsed": s.sidebar_collapsed,
+            "theme_mode": s.theme_mode,
+            "theme_preset": s.theme_preset,
+            "presets": PRESETS.iter().map(|(id, name, _)| {
+                let t = Theme::build(&s.theme_mode, id, &s.accent);
+                json!({"id": id, "name": name, "frame": t.frame.hex(), "toolbar": t.toolbar.hex(), "omnibox": t.omnibox.hex(), "accent": t.accent.hex()})
+            }).collect::<Vec<_>>(),
+            "accent": s.accent,
+            "windows_accent": Theme::build("system", "default", "").accent.hex(),
+            "accent_color": self.theme.accent.hex(),
+            "accent_text": self.theme.on_accent.hex(),
+            "density": s.density,
+            "toolbar": TOOLBAR_BUTTONS.iter().map(|(id, name)| json!({"id": id, "name": name, "shown": s.shows(id)})).collect::<Vec<_>>(),
+            "version": env!("CARGO_PKG_VERSION"),
+            "installed": crate::winshell::is_installed_copy(),
+            "is_default": crate::winshell::is_default_browser(),
+            "blocker_version": self.blocker.version,
+            "update": crate::updater::status(),
+        })
+    }
+
+    /// Applies one setting from the Settings or Passwords page.
+    pub fn set_setting(&mut self, key: &str, value: &Value) -> bool {
+        let b = value.as_bool();
+        let n = value.as_u64().map(|n| n.min(24 * 60) as u32);
+        let s = &mut self.settings;
+        match (key, b, n) {
+            ("show_bookmarks_bar", Some(v), _) => {
+                s.show_bookmarks_bar = v;
+                self.settings.save();
+                self.relayout_all();
+                return true;
+            }
+            ("search_engine", _, _) => {
+                let id = value.as_str().unwrap_or("");
+                if !SEARCH_ENGINES.iter().any(|(e, _, _)| *e == id) {
+                    return false;
+                }
+                s.search_engine = id.to_string();
+                self.settings.save();
+                for w in &self.windows {
+                    crate::omnibox::set_cue(w.edit);
+                }
+                return true;
+            }
+            ("tab_layout", _, _) | ("density", _, _) | ("sidebar_collapsed", _, _) => {
+                let v = value.as_str().unwrap_or("");
+                match (key, b) {
+                    ("tab_layout", _) if v == "top" || v == "vertical" => s.tab_layout = v.into(),
+                    ("density", _) if v == "comfortable" || v == "compact" => s.density = v.into(),
+                    ("sidebar_collapsed", Some(c)) => s.sidebar_collapsed = c,
+                    _ => return false,
+                }
+                self.settings.save();
+                for w in &mut self.windows {
+                    w.side_scroll = 0.0;
+                    // The drawing surface changes size with the layout.
+                    w.target = None;
+                }
+                self.relayout_all();
+                for wi in 0..self.windows.len() {
+                    self.reveal_active_tab(wi);
+                }
+                self.notify_pages("settings");
+                return true;
+            }
+            ("theme_mode", _, _) | ("theme_preset", _, _) | ("accent", _, _) => {
+                let v = value.as_str().unwrap_or("").to_string();
+                match key {
+                    "theme_mode" if ["system", "light", "dark"].contains(&v.as_str()) => s.theme_mode = v,
+                    "theme_preset" if PRESETS.iter().any(|(id, _, _)| *id == v) => s.theme_preset = v,
+                    "accent" if v.is_empty() || crate::theme::parse_hex(&v).is_some() => s.accent = v.to_lowercase(),
+                    _ => return false,
+                }
+                self.settings.save();
+                self.on_theme_changed();
+                return true;
+            }
+            (k, Some(v), _) if k.starts_with("toolbar_") => {
+                let id = &k["toolbar_".len()..];
+                if !TOOLBAR_BUTTONS.iter().any(|(b, _)| *b == id) {
+                    return false;
+                }
+                s.hidden_buttons.retain(|b| b != id);
+                if !v {
+                    s.hidden_buttons.push(id.to_string());
+                }
+                self.settings.save();
+                self.relayout_all();
+                return true;
+            }
+            ("restore_session", Some(v), _) => s.restore_session = v,
+            ("suspend_minutes", _, Some(v)) => s.suspend_minutes = v,
+            ("discard_minutes", _, Some(v)) => s.discard_minutes = v,
+            ("offer_save_passwords", Some(v), _) => s.offer_save_passwords = v,
+            ("autofill_passwords", Some(v), _) => s.autofill_passwords = v,
+            ("hello_before_fill", Some(v), _) => s.hello_before_fill = v,
+            _ => return false,
+        }
+        self.settings.save();
+        true
+    }
+
+    pub fn settings_page(&mut self, tab_id: u64, cmd: &str, args: &Value, id: Value) -> Option<Value> {
+        match cmd {
+            "get" => Some(self.settings_json()),
+            "set" => {
+                let ok = self.set_setting(str_arg(args, "key"), args.get("value").unwrap_or(&Value::Null));
+                Some(json!({ "ok": ok, "settings": self.settings_json() }))
+            }
+            "check_updates" => {
+                crate::updater::check_in_background(&self.data_dir);
+                Some(json!({ "ok": true }))
+            }
+            "make_default" => {
+                crate::winshell::open_default_apps();
+                Some(json!({ "ok": true }))
+            }
+            "import" => {
+                let (wi, _) = self.find_tab(tab_id)?;
+                let mut pt = POINT::default();
+                unsafe {
+                    let _ = GetCursorPos(&mut pt);
+                }
+                self.show_import_menu(wi, (pt.x, pt.y));
+                Some(json!({ "ok": true }))
+            }
+            "clear" => {
+                let since = match str_arg(args, "range") {
+                    "hour" => now_secs() - 3600,
+                    "day" => now_secs() - 86_400,
+                    "week" => now_secs() - 7 * 86_400,
+                    _ => 0,
+                };
+                let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+                if flag("history") {
+                    if let Some(h) = self.history() {
+                        h.clear_since(since);
+                    }
+                    self.closed_tabs.clear();
+                }
+                let mut kinds = 0;
+                if flag("cookies") {
+                    kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0
+                        | COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE.0
+                        | COREWEBVIEW2_BROWSING_DATA_KINDS_SERVICE_WORKERS.0;
+                }
+                if flag("cache") {
+                    kinds |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE.0;
+                }
+                if kinds == 0 {
+                    return Some(json!({ "ok": true }));
+                }
+                // Clearing site data is asynchronous: answer when the engine is done.
+                let profile = self.tab_mut(tab_id).and_then(|t| t.view.as_ref()).and_then(|v| unsafe {
+                    v.webview.cast::<ICoreWebView2_13>().ok()?.Profile().ok()?.cast::<ICoreWebView2Profile2>().ok()
+                })?;
+                let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
+                    let ok = r.is_ok();
+                    let id = id.clone();
+                    crate::app::dispatch(move |app| app.reply_page(tab_id, "settings", id, json!({ "ok": ok })));
+                    Ok(())
+                }));
+                let start = if since == 0 { 0.0 } else { since as f64 };
+                let r = unsafe {
+                    profile.ClearBrowsingDataInTimeRange(
+                        COREWEBVIEW2_BROWSING_DATA_KINDS(kinds),
+                        start,
+                        now_secs() as f64 + 60.0,
+                        &handler,
+                    )
+                };
+                match r {
+                    Ok(()) => None,
+                    Err(e) => Some(json!({ "ok": false, "error": e.to_string() })),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub fn history_page(&mut self, cmd: &str, args: &Value) -> Option<Value> {
+        match cmd {
+            "list" => {
+                let before = args.get("before").and_then(Value::as_i64).unwrap_or(i64::MAX);
+                let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200).min(1000) as usize;
+                let q = str_arg(args, "q").to_string();
+                let rows = self.history().map(|h| h.list(&q, before, limit)).unwrap_or_default();
+                Some(json!({
+                    "rows": rows.iter().map(|(u, t, v)| json!({"url": u, "title": t, "t": v})).collect::<Vec<_>>()
+                }))
+            }
+            "delete" => {
+                let urls: Vec<String> = args
+                    .get("urls")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(|u| u.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default();
+                if let Some(h) = self.history() {
+                    for u in &urls {
+                        h.delete(u);
+                    }
+                }
+                Some(json!({ "ok": true }))
+            }
+            "clear" => {
+                if let Some(h) = self.history() {
+                    h.clear_since(0);
+                }
+                self.closed_tabs.clear();
+                Some(json!({ "ok": true }))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn bookmarks_page(&mut self, cmd: &str, args: &Value) -> Option<Value> {
+        let id = args.get("id").and_then(Value::as_u64).unwrap_or(0);
+        let ok = match cmd {
+            "tree" => return Some(json!({ "bar": self.bookmarks.bar, "other": self.bookmarks.other })),
+            "edit" => {
+                let url = args.get("url").and_then(Value::as_str).map(|u| crate::util::input_to_url(u));
+                self.bookmarks.edit(id, str_arg(args, "title"), url.as_deref())
+            }
+            "delete" => self.bookmarks.remove(id),
+            "move" => {
+                let parent = parent_of(args.get("parent").unwrap_or(&Value::Null))?;
+                let index = args.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                self.bookmarks.move_to(id, &parent, index)
+            }
+            "add" => {
+                let parent = parent_of(args.get("parent").unwrap_or(&Value::Null))?;
+                let url = args.get("url").and_then(Value::as_str).filter(|u| !u.trim().is_empty());
+                let url = url.map(crate::util::input_to_url);
+                let title = str_arg(args, "title");
+                let title = if title.trim().is_empty() && url.is_none() { "New folder" } else { title };
+                self.bookmarks.insert(&parent, None, title, url.as_deref()).is_some()
+            }
+            _ => return None,
+        };
+        if ok {
+            self.relayout_all();
+        }
+        Some(json!({ "ok": ok }))
+    }
+}
