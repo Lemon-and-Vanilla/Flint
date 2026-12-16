@@ -7,7 +7,9 @@
 param([string]$DownloadUrl = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
-$target = Join-Path $env:USERPROFILE '.browser-build\target'
+# Build files go where CARGO_TARGET_DIR says (set it to keep them out of a synced
+# folder), otherwise into the project's own "target" folder.
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' }
 $ubol = Join-Path $repo 'flint\resources\extensions\ubol'
 if (-not (Test-Path (Join-Path $ubol 'manifest.json'))) { throw "Ad blocker files missing; run scripts\fetch-ubol.ps1 first" }
 

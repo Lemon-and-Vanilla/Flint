@@ -3,10 +3,14 @@
 #   - adds "Flint" to the Start menu
 # Your browsing data lives separately in %LOCALAPPDATA%\Flint\User Data and is kept.
 param(
-    [string]$Build = (Join-Path $env:USERPROFILE '.browser-build\target\release\flint.exe')
+    [string]$Build = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
+if (-not $Build) {
+    $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' }
+    $Build = Join-Path $target 'release\flint.exe'
+}
 $ubol = Join-Path $repo 'flint\resources\extensions\ubol'
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\Flint'
 
