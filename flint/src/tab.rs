@@ -355,7 +355,7 @@ impl App {
     /// Recovers a tab that stopped reacting, even to Reload.
     pub fn restart_tab(&mut self, wi: usize, ti: usize) {
         let Some(tab) = self.windows[wi].tabs.get_mut(ti) else { return };
-        log!("restarting tab {} ({})", tab.id, tab.url);
+        log!("restarting tab {}", tab.id);
         tab.close_view();
         tab.restart_declined = None;
         if self.windows[wi].active == ti {
@@ -586,7 +586,7 @@ impl App {
         if let Some(url) = tab.pending_nav.take() {
             let r = unsafe { view.webview.Navigate(&HSTRING::from(url.as_str())) };
             if let Err(e) = r {
-                log!("navigate failed ({url}): {e}");
+                log!("navigate failed: {e}");
             }
         }
     }

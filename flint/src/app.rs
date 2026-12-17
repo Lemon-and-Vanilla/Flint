@@ -680,7 +680,7 @@ impl App {
                 let Some(since) = tab.hidden_since else { continue };
                 let idle = now.duration_since(since).as_secs();
                 if idle >= discard_after && !tab.pinned {
-                    log!("sleep: unloading tab {} ({})", tab.id, tab.url);
+                    log!("sleep: unloading tab {}", tab.id);
                     tab.close_view();
                     changed = true;
                 } else if idle >= suspend_after && !tab.suspended {
