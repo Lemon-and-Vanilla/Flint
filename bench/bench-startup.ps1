@@ -7,7 +7,8 @@
 param(
     [int]$Runs = 7,
     [string]$Url = 'https://example.com',
-    [string]$Exe = (Join-Path $env:CARGO_TARGET_DIR 'release\flint.exe'),
+    # The build folder comes from CARGO_TARGET_DIR; without it, cargo's default (Flint\target).
+    [string]$Exe = (Join-Path $(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot '..\target' }) 'release\flint.exe'),
     [string]$DataDir = (Join-Path $env:TEMP 'flint-bench'),
     [int]$PauseSecs = 12,
     [int]$RestoreTabs = 1   # tabs in the restored window (they stay asleep until clicked)
