@@ -22,6 +22,7 @@ mod palette;
 mod paint;
 mod passwords;
 mod passwords_ui;
+mod profiles;
 mod render;
 mod session;
 mod settings;
@@ -43,6 +44,7 @@ fn main() {
         util::Task::Browse => {}
     }
     crash::install(&cli.data_dir);
+    profiles::init(cli.base_dir.clone(), cli.base_explicit, cli.profile.clone());
     winshell::set_app_id();
     match single_instance::acquire(&cli.data_dir, &cli.urls) {
         single_instance::Status::Primary(_guard) => {

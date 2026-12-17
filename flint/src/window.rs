@@ -94,11 +94,12 @@ pub struct Buttons {
     pub star: bool,
     pub key: bool,
     pub extensions: bool,
+    pub profile: bool,
 }
 
 impl Default for Buttons {
     fn default() -> Buttons {
-        Buttons { forward: true, reload: true, shield: true, downloads: true, star: true, key: true, extensions: true }
+        Buttons { forward: true, reload: true, shield: true, downloads: true, star: true, key: true, extensions: true, profile: true }
     }
 }
 
@@ -157,6 +158,8 @@ pub enum Hit {
     Shield,
     Downloads,
     Menu,
+    /// The profile button.
+    Profile,
     Toolbar,
     Star,
     /// The key button (saved passwords for this site).
@@ -223,6 +226,8 @@ pub struct Layout {
     pub shield: RectF,
     pub downloads: RectF,
     pub menu: RectF,
+    /// The profile button (a circle with the profile's initial).
+    pub profile: RectF,
     pub star: RectF,
     pub key: RectF,
     /// The "Save password?" bar above the page, and its buttons.
@@ -343,6 +348,7 @@ impl Layout {
                 (self.shield, Hit::Shield),
                 (self.downloads, Hit::Downloads),
                 (self.menu, Hit::Menu),
+                (self.profile, Hit::Profile),
                 (self.ext_menu, Hit::Extensions),
                 (self.omnibox, Hit::Omnibox),
             ] {
@@ -488,6 +494,7 @@ pub fn compute_layout(w_px: i32, h_px: i32, dpi: u32, tabs: &[Tab], o: &LayoutOp
         r
     };
     l.menu = place_right(true);
+    l.profile = place_right(o.buttons.profile);
     l.downloads = place_right(o.buttons.downloads);
     l.shield = place_right(o.buttons.shield);
     l.ext_menu = place_right(o.buttons.extensions);
@@ -873,7 +880,13 @@ impl BrowserWindow {
     pub fn update_title(&self) {
         let title = self.tabs.get(self.active).map(|t| t.display_title()).unwrap_or_default();
         unsafe {
-            let suffix = if self.private { "Flint (Private)" } else { "Flint" };
+            let (me, many) = crate::profiles::current();
+            let suffix = match (many, self.private) {
+                (true, true) => format!("Flint ({}, Private)", me.name),
+                (true, false) => format!("Flint ({})", me.name),
+                (false, true) => "Flint (Private)".to_string(),
+                (false, false) => "Flint".to_string(),
+            };
             let _ = SetWindowTextW(self.hwnd, &HSTRING::from(format!("{title} - {suffix}")));
         }
     }
@@ -1126,6 +1139,7 @@ impl App {
                 star: s.shows("star"),
                 key: s.shows("key"),
                 extensions: s.shows("extensions"),
+                profile: s.shows("profile"),
             },
             side_scroll: w.side_scroll,
             strip_first: w.strip_first,
@@ -1382,6 +1396,7 @@ impl App {
             Hit::Downloads => self.toggle_downloads(wi),
             Hit::Shield => self.shield_clicked(wi),
             Hit::Menu => self.show_main_menu(wi),
+            Hit::Profile => self.profile_menu(wi),
             Hit::Star => self.toggle_bookmark(wi),
             Hit::Key => self.key_menu(wi),
             Hit::Info(a) => self.info_action(wi, a),
@@ -1611,6 +1626,46 @@ impl App {
             dispatch(move |app| {
                 if let Some((wi, ti)) = app.find_tab(id) {
                     app.activate_tab(wi, ti);
+                }
+            });
+        });
+    }
+
+    /// The profile button's menu: open another profile, add one, or manage them.
+    fn profile_menu(&mut self, wi: usize) {
+        crate::profiles::refresh();
+        let w = &self.windows[wi];
+        let hwnd = w.hwnd;
+        let r = w.layout.profile;
+        let (sx, sy) = client_to_screen(hwnd, r.r, r.b + 2.0, w.layout.scale);
+        let list = crate::profiles::list();
+        let me = crate::profiles::current_id();
+        let mut items: Vec<MenuItem> = list
+            .iter()
+            .enumerate()
+            .map(|(i, p)| MenuItem { checked: p.id == me, ..MenuItem::new(1000 + i as u32, &p.name.replace('&', "&&")) })
+            .collect();
+        items.push(MenuItem::separator());
+        items.push(MenuItem::new(1, "Add profile..."));
+        items.push(MenuItem::new(2, "Manage profiles"));
+        after(move || {
+            let choice = popup_menu_right(hwnd, &items, sx, sy);
+            dispatch(move |app| {
+                let Some(wi) = app.window_index(hwnd) else { return };
+                match choice {
+                    1 => app.open_internal(wi, "flint://settings/#add-profile"),
+                    2 => app.open_internal(wi, "flint://settings/#profiles"),
+                    n if n >= 1000 => {
+                        if let Some(p) = list.get((n - 1000) as usize) {
+                            if p.id == me {
+                                // This profile: just another window.
+                                app.exec(wi, crate::shortcuts::Cmd::NewWindow);
+                            } else {
+                                crate::profiles::open(&p.id);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             });
         });
@@ -2032,6 +2087,10 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         }
                         if active {
                             app.last_active_window = hwnd;
+                            // Another profile's Flint may have renamed or added one.
+                            if crate::profiles::refresh() {
+                                app.profiles_changed();
+                            }
                         } else {
                             app.hide_suggestions(wi);
                         }

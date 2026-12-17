@@ -284,7 +284,10 @@ pub fn run(cli: Cli) -> windows::core::Result<()> {
         app.marks.push(("window_shown", ms_since_start()));
         app.show_crash_notice();
         crate::winshell::refresh_registration();
-        crate::updater::start(&app.data_dir);
+        // One profile looks for updates: they're for the program, not the profile.
+        if crate::profiles::is_default() {
+            crate::updater::start(&app.data_dir);
+        }
         // For testing crash reports: FLINT_TEST_CRASH=1 makes Flint crash on purpose.
         if std::env::var_os("FLINT_TEST_CRASH").is_some() {
             panic!("crash requested for testing (FLINT_TEST_CRASH)");
@@ -478,6 +481,7 @@ impl App {
                 self.windows.push(w);
                 let wi = self.windows.len() - 1;
                 self.layout(wi);
+                crate::winshell::set_window_identity(hwnd);
                 window::show(hwnd, placement);
                 self.reveal_active_tab(wi);
                 self.last_active_window = hwnd;

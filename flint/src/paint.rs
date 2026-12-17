@@ -306,6 +306,20 @@ impl App {
                 }
             }
 
+            // Profile button: the profile's initial in its colour.
+            if !l.profile.is_empty() {
+                let r = l.profile;
+                if w.hover == Hit::Profile || w.pressed == Hit::Profile {
+                    p.round(r, 6.0, if w.pressed == Hit::Profile { t.pressed } else { t.hover });
+                }
+                let (me, _) = crate::profiles::current();
+                let (cx, cy) = ((r.l + r.r) / 2.0, (r.t + r.b) / 2.0);
+                let dot = RectF::new(cx - 11.0, cy - 11.0, cx + 11.0, cy + 11.0);
+                p.round(dot, 11.0, Color::rgb(crate::profiles::rgb(&me.color)));
+                let initial: String = me.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
+                p.text_centered(&initial, RectF::new(dot.l, dot.t + 1.0, dot.r, dot.b), &self.gfx.fonts.ui_small, Color::rgb(0xFFFFFF));
+            }
+
             // Extensions: puzzle button and pinned extensions.
             if !l.ext_menu.is_empty() {
                 let r = l.ext_menu;

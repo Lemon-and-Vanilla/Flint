@@ -98,6 +98,7 @@ pub const TOOLBAR_BUTTONS: &[(&str, &str)] = &[
     ("shield", "Ad blocker"),
     ("downloads", "Downloads"),
     ("extensions", "Extensions (puzzle piece)"),
+    ("profile", "Profiles (your initial)"),
 ];
 
 impl Settings {

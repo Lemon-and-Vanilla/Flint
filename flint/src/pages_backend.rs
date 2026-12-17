@@ -242,6 +242,85 @@ impl App {
                 });
                 None
             }
+            "profiles" => {
+                crate::profiles::refresh();
+                let me = crate::profiles::current_id();
+                let list = crate::profiles::list();
+                Some(json!({
+                    "list": list.iter().map(|p| json!({
+                        "id": p.id, "name": p.name, "color": p.color,
+                        "current": p.id == me, "open": crate::profiles::is_open(&p.id),
+                    })).collect::<Vec<_>>(),
+                    "colors": crate::profiles::COLORS,
+                }))
+            }
+            "profile_add" => {
+                let r = crate::profiles::create(str_arg(args, "name"), &self.data_dir);
+                self.profiles_changed();
+                Some(match r {
+                    Ok(p) => {
+                        crate::profiles::open(&p.id);
+                        json!({ "ok": true, "name": p.name })
+                    }
+                    Err(e) => json!({ "ok": false, "error": e }),
+                })
+            }
+            "profile_rename" | "profile_color" => {
+                let pid = str_arg(args, "id");
+                let r = if cmd == "profile_rename" {
+                    crate::profiles::rename(pid, str_arg(args, "name"))
+                } else {
+                    crate::profiles::set_color(pid, str_arg(args, "color"))
+                };
+                self.profiles_changed();
+                Some(match r {
+                    Ok(()) => json!({ "ok": true }),
+                    Err(e) => json!({ "ok": false, "error": e }),
+                })
+            }
+            "profile_open" => {
+                let pid = str_arg(args, "id");
+                if crate::profiles::list().iter().any(|p| p.id == pid) {
+                    crate::profiles::open(pid);
+                }
+                Some(json!({ "ok": true }))
+            }
+            // Delete a profile (after asking): its folder goes to the Recycle Bin.
+            "profile_delete" => {
+                let Some((wi, _)) = self.find_tab(tab_id) else { return Some(json!({ "ok": false })) };
+                let hwnd = self.windows[wi].hwnd;
+                let pid = str_arg(args, "id").to_string();
+                let Some(name) = crate::profiles::list().into_iter().find(|p| p.id == pid).map(|p| p.name) else {
+                    return Some(json!({ "ok": false, "error": "That profile is gone." }));
+                };
+                crate::app::after(move || {
+                    let yes = unsafe {
+                        windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                            Some(hwnd),
+                            &windows::core::HSTRING::from(format!(
+                                "Delete the profile \u{201c}{name}\u{201d}?\n\nIts history, bookmarks, saved passwords, sign-ins, settings and extensions are moved to the Recycle Bin. Your other profiles aren\u{2019}t affected."
+                            )),
+                            windows::core::w!("Delete profile"),
+                            windows::Win32::UI::WindowsAndMessaging::MB_YESNO
+                                | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING
+                                | windows::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON2,
+                        )
+                    } == windows::Win32::UI::WindowsAndMessaging::IDYES;
+                    crate::app::dispatch(move |app| {
+                        let data = if !yes {
+                            json!({ "ok": false, "cancelled": true })
+                        } else {
+                            match crate::profiles::delete(&pid) {
+                                Ok(()) => json!({ "ok": true }),
+                                Err(e) => json!({ "ok": false, "error": e }),
+                            }
+                        };
+                        app.profiles_changed();
+                        app.reply_page(tab_id, "settings", id, data);
+                    });
+                });
+                None
+            }
             // Restore a backup: it goes into place the next time Flint starts.
             "restore" => {
                 let (wi, _) = self.find_tab(tab_id)?;
@@ -393,6 +472,16 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    /// After the list of profiles changed: window titles and the profile button.
+    pub fn profiles_changed(&mut self) {
+        for w in &self.windows {
+            w.update_title();
+            w.invalidate();
+            crate::winshell::set_window_identity(w.hwnd);
+        }
+        self.notify_pages("settings");
     }
 
     /// The new tab page: most visited sites, and handing typing to the address bar.

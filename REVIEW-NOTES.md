@@ -1,3 +1,34 @@
+# Profiles (Dec 17, 2026)
+
+Separate profiles (for example School and Personal), each with its own history,
+bookmarks, passwords, sign-ins, settings and extensions, open side by side.
+- Each profile is a data folder and its own flint.exe process (one per folder, as
+  before). The first profile is the original folder; others are in its
+  `Profiles\<id>` folder. Names and colours: `profiles.json` in the first folder.
+- `flint.exe --profile <id>` opens one. A deleted profile's shortcut opens the first.
+- Toolbar: a circle with the profile's initial in its colour (can be hidden under
+  Toolbar buttons). Its menu switches profile, adds one, or opens Manage profiles.
+- Settings > Profiles: add (opens it in a new window, with a copy of the saved
+  passwords and nothing else), rename, change colour, open, delete (asks first;
+  the folder goes to the Recycle Bin; not the first one or an open one).
+- Installed copy: each profile other than the first has its own taskbar button
+  (app ID Flint.Browser.<id>) and pins to the taskbar as that profile.
+- Only the first profile checks for updates. Links from other apps open in the
+  first profile.
+  An update installs when the first profile closes and no other profile is open;
+  someone who only ever uses another profile won't get updates (worth fixing once
+  updates are switched on).
+- Fixed after a fresh review: taskbar pins of other profiles are no longer
+  rewritten to the first profile; Uninstall checks every profile is closed; a
+  delete moves the folder aside first (refused cleanly while it's still closing)
+  and Windows warns before deleting for good; a damaged profiles.json is kept as
+  .bad and never saved over; device names like "Con" get a safe folder name.
+Checked in test copies: add School (new process, welcome page, passwords copied,
+titles "Flint (School)" / "Flint (Personal)"), open it again (new window in the
+running School), rename (duplicate names refused), delete after closing it.
+Not checked: the toolbar menu by hand, and taskbar grouping/pinning (only the
+installed copy gets app IDs).
+
 # New tab page (Dec 17, 2026)
 
 New tabs show flint://newtab: a clock, a box that hands typing to the address bar,

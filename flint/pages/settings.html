@@ -33,6 +33,8 @@
   .swatch-wrap { display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); width: 52px; text-align: center; }
   .swatch.custom { background: conic-gradient(#f44, #fd4, #4d4, #4df, #44f, #f4f, #f44); }
   .swatch.custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .pdot { width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 50%; color: #fff; font-weight: 600; flex: none; }
+  .pdot:hover { filter: brightness(1.12); background-color: inherit; }
 </style></head>
 <body><main>
 <div id="nav"></div>
@@ -97,6 +99,11 @@
 <div class="card">
   <div class="row"><div class="grow">Open links, web pages and PDFs with Flint<div class="sub" id="default_sub"></div></div><button id="make_default">Make default…</button></div>
 </div>
+
+<h2 id="profiles">Profiles</h2>
+<p class="dim small" style="margin:-4px 0 10px">Keep school and personal browsing apart. Each profile has its own history, bookmarks, sign-ins, settings and extensions, and can be open alongside the others. Switch with the round button next to the menu.</p>
+<div class="card" id="profile_list"></div>
+<div style="margin-top:10px"><button id="add_profile">Add profile…</button></div>
 
 <h2>Your data</h2>
 <div class="card">
@@ -265,6 +272,51 @@ const loadPerms = async () => {
   }
 };
 loadPerms();
+// Profiles: this one, the others (open them, rename, recolour, delete), and Add.
+const loadProfiles = async () => {
+  const r = await flint.call('profiles');
+  if (!r) return;
+  $('#profile_list').replaceChildren(...r.list.map((p) => {
+    const next = r.colors[(r.colors.indexOf(p.color) + 1) % r.colors.length];
+    const dot = el('button', { class: 'pdot', style: 'background:' + p.color, title: 'Change colour', 'aria-label': 'Change ' + p.name + '’s colour',
+      text: (p.name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase(),
+      onclick: async () => { await flint.call('profile_color', { id: p.id, color: next }); loadProfiles(); } });
+    const rename = async () => {
+      const v = await askDialog('Rename profile', [{ name: 'name', label: 'Name', value: p.name }], 'Rename');
+      if (!v) return;
+      const x = await flint.call('profile_rename', { id: p.id, name: v.name });
+      if (x && !x.ok) toast(x.error);
+      loadProfiles();
+    };
+    const del = async () => {
+      const x = await flint.call('profile_delete', { id: p.id });
+      if (x && x.ok) toast(p.name + ' was moved to the Recycle Bin');
+      else if (x && x.error) toast(x.error);
+      loadProfiles();
+    };
+    return el('div', { class: 'row' }, dot,
+      el('div', { class: 'grow' }, p.name, el('div', { class: 'sub', text: p.current ? 'This window' : p.open ? 'Open' : '' })),
+      p.current ? null : el('button', { text: 'Open', onclick: () => flint.call('profile_open', { id: p.id }) }),
+      el('button', { text: 'Rename', onclick: rename }),
+      p.id === 'default' || p.current ? null : el('button', { class: 'danger', text: 'Delete…', title: p.open ? 'Close its windows first' : '', disabled: p.open, onclick: del }));
+  }));
+};
+const addProfile = async () => {
+  const v = await askDialog('Add a profile', [{ name: 'name', label: 'Name (for example School)', placeholder: 'School' }], 'Add');
+  if (!v) return;
+  const r = await flint.call('profile_add', { name: v.name });
+  if (r && r.ok) toast('Opening ' + r.name + ' in a new window. Your saved passwords were copied into it.');
+  else if (r) toast(r.error);
+  loadProfiles();
+};
+$('#add_profile').onclick = addProfile;
+const goToHash = () => {
+  if (location.hash === '#profiles' || location.hash === '#add-profile') $('#profiles').scrollIntoView();
+  if (location.hash === '#add-profile') { history.replaceState(null, '', '#profiles'); addProfile(); }
+};
+window.addEventListener('hashchange', goToHash);
+loadProfiles().then(goToHash);
+window.addEventListener('focus', loadProfiles);
 $('#backup').onclick = async () => {
   const r = await flint.call('backup');
   if (r && r.ok) toast('Backed up to ' + r.folder + (r.skipped && r.skipped.length ? ' (without ' + r.skipped.join(', ') + ', which couldn\u2019t be copied)' : ''));

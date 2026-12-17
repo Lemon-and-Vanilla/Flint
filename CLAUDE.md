@@ -29,6 +29,7 @@ Update these instead of starting new status files.
 | `flint/src/passwords.rs`, `passwords_ui.rs`, `hello.rs`, `flint/pages/autofill.js` | Password manager (DPAPI-encrypted, Windows Hello) |
 | `flint/src/blocker.rs` | Built-in ad blocker (uBlock Origin Lite) |
 | `flint/src/extensions.rs`, `ext_ui.rs`, `ext_popup.rs`, `ext_shim.js` | Chrome Web Store extensions |
+| `flint/src/profiles.rs` | Profiles (School / Personal): one data folder and one Flint process each; list in profiles.json |
 | `flint/src/updater.rs`, `winshell.rs`, `single_instance.rs`, `crash.rs` | Updates, Windows integration, single instance, crash reports |
 | `setup/` | The installer ("Flint Setup.exe"); carries a packed copy of Flint |
 | `scripts/` | `build-setup.ps1` (make the installer), `fetch-ubol.ps1` (get the ad blocker) |

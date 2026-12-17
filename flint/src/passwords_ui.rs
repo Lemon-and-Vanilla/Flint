@@ -267,7 +267,12 @@ impl App {
         let page = crate::internal::page_of(url).map(str::to_string);
         for (i, t) in self.windows[wi].tabs.iter().enumerate() {
             if page.is_some() && crate::internal::page_of(&t.url).map(str::to_string) == page {
-                return self.activate_tab(wi, i);
+                self.activate_tab(wi, i);
+                // A part of the page ("#profiles"): go there in the open copy.
+                if url.contains('#') {
+                    self.navigate(wi, url.to_string(), false, false);
+                }
+                return;
             }
         }
         let w = &self.windows[wi];

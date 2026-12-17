@@ -9,7 +9,14 @@ use std::{
 };
 
 pub struct Cli {
+    /// This profile's data folder.
     pub data_dir: PathBuf,
+    /// The first profile's folder (other profiles live in its "Profiles" folder).
+    pub base_dir: PathBuf,
+    /// base_dir came from --data-dir or FLINT_DATA_DIR rather than the default place.
+    pub base_explicit: bool,
+    /// The profile this process runs (profiles::DEFAULT for the first one).
+    pub profile: String,
     pub urls: Vec<String>,
     /// Write startup timings to the log and quit after the first page loads.
     pub bench: bool,
@@ -32,23 +39,37 @@ impl Cli {
         let mut urls = Vec::new();
         let mut bench = false;
         let mut task = Task::Browse;
+        let mut profile = crate::profiles::DEFAULT.to_string();
         let mut args = std::env::args().skip(1);
         while let Some(a) = args.next() {
             match a.as_str() {
                 "--data-dir" => data_dir = args.next().map(PathBuf::from),
                 "--bench" => bench = true,
+                "--profile" => {
+                    if let Some(p) = args.next().filter(|p| crate::profiles::valid_id(p)) {
+                        profile = p;
+                    }
+                }
                 "--register" => task = Task::Register,
                 "--uninstall" => task = Task::Uninstall,
                 s if s.starts_with("--") => {} // ignore unknown flags (e.g. from shell integrations)
                 s => urls.push(s.to_string()),
             }
         }
-        let data_dir = data_dir.unwrap_or_else(|| {
+        let base_explicit = data_dir.is_some();
+        let base_dir = data_dir.unwrap_or_else(|| {
             let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
             base.join("Flint").join("User Data")
         });
+        let data_dir = crate::profiles::dir_in(&base_dir, &profile);
+        // A profile deleted while a shortcut to it remains: open the first one instead.
+        let (data_dir, profile) = if data_dir.exists() || profile == crate::profiles::DEFAULT {
+            (data_dir, profile)
+        } else {
+            (base_dir.clone(), crate::profiles::DEFAULT.to_string())
+        };
         let _ = std::fs::create_dir_all(&data_dir);
-        Cli { data_dir, urls, bench, task }
+        Cli { data_dir, base_dir, base_explicit, profile, urls, bench, task }
     }
 }
 

@@ -44,12 +44,42 @@ const URL_PROGID: &str = "FlintURL";
 const FILE_TYPES: &[&str] = &[".htm", ".html", ".shtml", ".xht", ".xhtml", ".pdf", ".svg", ".webp"];
 const URL_TYPES: &[&str] = &["http", "https"];
 
+/// This profile's Windows app ID: the first profile is "Flint", the others get their
+/// own, so each profile has its own taskbar button.
+fn profile_app_id() -> String {
+    let id = crate::profiles::current_id();
+    if id == crate::profiles::DEFAULT { APP_ID.to_string() } else { format!("{APP_ID}.{id}") }
+}
+
 /// Gives the installed copy its Windows app ID (call before any window opens).
 pub fn set_app_id() {
     if is_installed_copy() {
         unsafe {
-            let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(APP_ID));
+            let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(profile_app_id()));
         }
+    }
+}
+
+/// For a profile other than the first: tells the taskbar how to start this profile
+/// again, so pinning its button opens that profile (not the first).
+pub fn set_window_identity(hwnd: windows::Win32::Foundation::HWND) {
+    if crate::profiles::is_default() || !is_installed_copy() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let (me, _) = crate::profiles::current();
+    let command = format!("\"{}\" --profile {}", exe.display(), me.id);
+    unsafe {
+        use windows::Win32::Storage::EnhancedStorage::{
+            PKEY_AppUserModel_RelaunchCommand, PKEY_AppUserModel_RelaunchDisplayNameResource,
+            PKEY_AppUserModel_RelaunchIconResource,
+        };
+        let Ok(props) = windows::Win32::UI::Shell::PropertiesSystem::SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd) else { return };
+        // The relaunch values first: Windows reads them when the ID is set.
+        let _ = props.SetValue(&PKEY_AppUserModel_RelaunchCommand, &PROPVARIANT::from(command.as_str()));
+        let _ = props.SetValue(&PKEY_AppUserModel_RelaunchDisplayNameResource, &PROPVARIANT::from(format!("Flint ({})", me.name).as_str()));
+        let _ = props.SetValue(&PKEY_AppUserModel_RelaunchIconResource, &PROPVARIANT::from(format!("{},0", exe.display()).as_str()));
+        let _ = props.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(profile_app_id().as_str()));
     }
 }
 
@@ -185,7 +215,8 @@ fn fix_taskbar_pins(dir: &Path, exe: &Path) -> usize {
             if String::from_utf16_lossy(&buf[..len]).to_lowercase() != exe {
                 continue;
             }
-            if props.GetValue(&PKEY_AppUserModel_ID).is_ok_and(|v| v == want) {
+            // Already Flint's, or another profile's pin ("Flint.Browser.school"): leave it.
+            if props.GetValue(&PKEY_AppUserModel_ID).is_ok_and(|v| v == want || v.to_string().starts_with(APP_ID)) {
                 continue;
             }
             if props.SetValue(&PKEY_AppUserModel_ID, &want).is_ok()
@@ -353,7 +384,11 @@ pub fn open_default_apps() {
 /// browsing data. Flint must be closed first.
 pub fn uninstall(data_dir: &Path) {
     let title = w!("Uninstall Flint");
-    let running = crate::single_instance::is_running(data_dir);
+    // Every profile's Flint has to be closed, not just the first one's.
+    let others = std::fs::read_dir(data_dir.join("Profiles"))
+        .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let running = crate::single_instance::is_running(data_dir) || others.iter().any(|d| crate::single_instance::is_running(d));
     if running {
         unsafe {
             MessageBoxW(None, w!("Flint is open. Close every Flint window, then try again."), title, MB_OK | MB_ICONINFORMATION);
