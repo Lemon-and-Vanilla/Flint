@@ -448,6 +448,25 @@ impl App {
                     p.round(l.info_close, 5.0, t.hover);
                 }
                 p.icon(glyph::CLOSE, l.info_close, t.text_dim, true);
+            } else if let Some(bar) = w.bar.as_ref().filter(|b| b.tab.is_none() || b.tab == w.tabs.get(w.active).map(|t| t.id)) {
+                let t = &self.theme;
+                p.fill(l.info, t.toolbar);
+                p.fill(RectF::new(l.info.l, l.info.t, l.info.r, l.info.t + 1.0), t.divider);
+                let cy = (l.info.t + l.info.b) / 2.0;
+                let x0 = l.info.l;
+                p.icon(bar.icon, RectF::new(x0 + 14.0, cy - 12.0, x0 + 38.0, cy + 12.0), t.accent, false);
+                let text_r = if l.info_save.is_empty() { l.info_close.l } else { l.info_save.l } - 12.0;
+                p.text(&bar.text, RectF::new(x0 + 46.0, l.info.t, text_r, l.info.b), &self.gfx.fonts.ui, t.text);
+                use crate::passwords_ui::InfoAction;
+                if let (Some((label, _)), false) = (&bar.button, l.info_save.is_empty()) {
+                    let hot = matches!(w.hover, Hit::Info(InfoAction::Save));
+                    p.round(l.info_save, 5.0, if hot { Color { a: 0.85, ..t.accent } } else { t.accent });
+                    p.text_centered(label, l.info_save, &self.gfx.fonts.ui, t.on_accent);
+                }
+                if matches!(w.hover, Hit::Info(InfoAction::Dismiss)) {
+                    p.round(l.info_close, 5.0, t.hover);
+                }
+                p.icon(glyph::CLOSE, l.info_close, t.text_dim, true);
             } else if let Some(offer) = w.tabs.get(w.active).and_then(|t| t.store_offer.as_ref()).filter(|o| o.visible()) {
                 use crate::ext_ui::OfferState;
                 let t = &self.theme;

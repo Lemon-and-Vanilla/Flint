@@ -182,6 +182,9 @@ impl App {
             if self.windows[wi].notice.is_some() {
                 return self.crash_notice_action(wi, action);
             }
+            if self.visible_bar(wi).is_some() {
+                return self.bar_action(wi, action);
+            }
             return self.store_offer_action(wi, action);
         }
         let Some(p) = self.windows[wi].tabs[ti].pw_prompt.take() else { return };

@@ -924,6 +924,33 @@ impl App {
             return;
         };
         let uri = read_string(|p| unsafe { args.Uri(p) });
+        // A pop-up the user didn't click for: block it, and offer to open it anyway.
+        let mut clicked = BOOL(1);
+        unsafe {
+            let _ = args.IsUserInitiated(&mut clicked);
+        }
+        if self.settings.popups_need_click && !clicked.as_bool() {
+            unsafe {
+                let _ = args.SetHandled(true);
+                let _ = deferral.Complete();
+            }
+            log!("popup blocked");
+            let text = match crate::util::host_of(&uri) {
+                Some(h) => format!("Blocked a pop-up from this page (to {h})"),
+                None => "Blocked a pop-up from this page".to_string(),
+            };
+            let bar = crate::bar::Bar::message(crate::render::glyph::INFO, text)
+                .with_button("Open it", move |app, wi| {
+                    let Some((_, ti)) = app.find_tab(opener) else {
+                        app.add_tab(wi, &uri, None, true);
+                        return;
+                    };
+                    app.add_tab(wi, &uri, Some(ti + 1), true);
+                })
+                .for_tab(opener);
+            self.show_bar(wi, bar);
+            return;
+        }
         // New tabs open next to their opener (after any tabs it opened before).
         let id = self.add_tab(wi, &uri, Some(ti + 1), true);
         if let Some(tab) = self.tab_mut(id) {

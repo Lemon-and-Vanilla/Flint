@@ -26,6 +26,9 @@ pub struct Settings {
     /// …and unloaded after this many (0 = never).
     pub discard_minutes: u32,
     pub offer_save_passwords: bool,
+    /// Sites may open a new window or tab only right after a click or key press;
+    /// other pop-ups are blocked (with a bar to open them anyway).
+    pub popups_need_click: bool,
     pub autofill_passwords: bool,
     /// Ask for Windows Hello before filling a saved password into a page.
     pub hello_before_fill: bool,
@@ -60,6 +63,7 @@ impl Default for Settings {
             suspend_minutes: 5,
             discard_minutes: 30,
             offer_save_passwords: true,
+            popups_need_click: true,
             autofill_passwords: true,
             hello_before_fill: false,
             tab_layout: "top".into(),

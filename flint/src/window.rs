@@ -609,6 +609,8 @@ pub struct BrowserWindow {
     pub private: bool,
     /// "Flint closed unexpectedly" bar, after a crash.
     pub notice: Option<crate::crash::Notice>,
+    /// A short message bar ("Pop-up blocked", "Bookmark removed").
+    pub bar: Option<crate::bar::Bar>,
     /// How far the vertical tab list is scrolled, in DIPs.
     pub side_scroll: f32,
     /// Width of the docked extension side panel, in DIPs (0: none).
@@ -730,6 +732,7 @@ impl BrowserWindow {
                 site_icons: Default::default(),
                 private: false,
                 notice: None,
+                bar: None,
                 side_scroll: 0.0,
                 panel_w: 0.0,
                 ext_icons: Default::default(),
@@ -1043,6 +1046,8 @@ impl App {
         unsafe {
             let _ = GetClientRect(w.hwnd, &mut rc);
         }
+        let bar = self.visible_bar(wi).map(|b| b.button.is_some());
+        let Some(w) = self.windows.get_mut(wi) else { return };
         let s = &self.settings;
         let mut opts = LayoutOpts {
             maximized: w.maximized(),
@@ -1052,6 +1057,9 @@ impl App {
             infobar: match w.tabs.get(w.active) {
                 Some(t) if t.pw_prompt.is_some() => Infobar::Password,
                 Some(_) if w.notice.is_some() => Infobar::WithButton,
+                Some(_) if bar.is_some() => {
+                    if bar == Some(true) { Infobar::WithButton } else { Infobar::Message }
+                }
                 Some(t) => match &t.store_offer {
                     Some(o) if o.visible() && o.has_button() => Infobar::WithButton,
                     Some(o) if o.visible() => Infobar::Message,

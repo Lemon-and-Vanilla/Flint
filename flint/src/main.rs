@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod bar;
 mod blocker;
 mod bookmarks;
 mod bookmarks_ui;

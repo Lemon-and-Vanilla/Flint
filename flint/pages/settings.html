@@ -68,6 +68,11 @@
   <div class="row"><label for="restore_session">Reopen the tabs from last time</label><input type="checkbox" class="switch" id="restore_session"></div>
 </div>
 
+<h2>Pop-ups</h2>
+<div class="card">
+  <div class="row"><label for="popups_need_click">Block pop-ups you didn’t click for<div class="sub">Links and buttons you click still open new tabs. When a site tries to open one on its own, a bar lets you open it anyway.</div></label><input type="checkbox" class="switch" id="popups_need_click"></div>
+</div>
+
 <h2>Tab sleeping</h2>
 <div class="card">
   <div class="row"><label for="suspend_minutes">Freeze background tabs after<div class="sub">A frozen tab keeps its place but stops using the processor.</div></label>
@@ -124,7 +129,7 @@ const load = async () => {
   const engine = $('#engine');
   engine.replaceChildren(...s.engines.map((e) => el('option', { value: e.id, text: e.name })));
   engine.value = s.search_engine;
-  for (const k of ['show_bookmarks_bar', 'restore_session', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill']) $('#' + k).checked = s[k];
+  for (const k of ['show_bookmarks_bar', 'restore_session', 'popups_need_click', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill']) $('#' + k).checked = s[k];
   for (const k of ['suspend_minutes', 'discard_minutes']) {
     const sel = $('#' + k);
     if (![...sel.options].some((o) => o.value == s[k])) sel.append(el('option', { value: s[k], text: s[k] + ' minutes' }));
@@ -185,7 +190,7 @@ const load = async () => {
 for (const k of ['tab_layout', 'theme_mode', 'density'])
   for (const b of $('#' + k).children) b.onclick = () => set(k, b.dataset.v);
 $('#engine').onchange = (e) => set('search_engine', e.target.value);
-for (const k of ['show_bookmarks_bar', 'restore_session', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill'])
+for (const k of ['show_bookmarks_bar', 'restore_session', 'popups_need_click', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill'])
   $('#' + k).onchange = (e) => set(k, e.target.checked);
 for (const k of ['suspend_minutes', 'discard_minutes'])
   $('#' + k).onchange = (e) => set(k, Number(e.target.value));
