@@ -201,10 +201,27 @@ impl Bookmarks {
     /// Adds bookmarks brought over from another browser. If the bar is still empty the
     /// other browser's bar goes straight onto it (like a fresh install); otherwise
     /// everything goes into one "Imported from …" folder on the bar.
-    pub fn import(&mut self, source: &str, mut bar: Vec<Node>, mut other: Vec<Node>) -> usize {
+    /// Merges bookmarks from another browser. Links already bookmarked are left out, so
+    /// importing twice doesn't double everything. Returns (added, already had).
+    pub fn import(&mut self, source: &str, mut bar: Vec<Node>, mut other: Vec<Node>) -> (usize, usize) {
+        let offered = count_links(&bar) + count_links(&other);
+        fn drop_known(nodes: &mut Vec<Node>, have: &Bookmarks) {
+            nodes.retain_mut(|n| {
+                if n.is_folder() {
+                    // Keep folders that were empty to begin with; drop ones emptied here.
+                    let was_empty = n.children.is_empty();
+                    drop_known(&mut n.children, have);
+                    was_empty || !n.children.is_empty()
+                } else {
+                    !n.url.as_deref().is_some_and(|u| have.contains_url(u))
+                }
+            });
+        }
+        drop_known(&mut bar, self);
+        drop_known(&mut other, self);
         let count = count_links(&bar) + count_links(&other);
         if count == 0 {
-            return 0;
+            return (0, offered);
         }
         self.assign_ids(&mut bar);
         self.assign_ids(&mut other);
@@ -232,7 +249,7 @@ impl Bookmarks {
             self.bar.push(folder);
         }
         self.save();
-        count
+        (count, offered - count)
     }
 
     fn children_mut(&mut self, parent: &Parent) -> Option<&mut Vec<Node>> {
@@ -418,6 +435,25 @@ mod tests {
     }
 
     #[test]
+    fn importing_twice_adds_nothing_new() {
+        let dir = temp_dir("bm-twice");
+        let _ = std::fs::remove_file(dir.join("bookmarks.json"));
+        let mut b = Bookmarks::load(&dir);
+        let from_edge = || {
+            (
+                vec![Node::link("Rust", "https://www.rust-lang.org/"), Node::folder("News", vec![Node::link("BBC", "https://bbc.com/")])],
+                vec![Node::link("Docs", "https://docs.rs/")],
+            )
+        };
+        let (bar, other) = from_edge();
+        assert_eq!(b.import("Edge", bar, other), (3, 0));
+        let (bar, other) = from_edge();
+        assert_eq!(b.import("Edge", bar, other), (0, 3));
+        assert_eq!(count_links(&b.bar) + count_links(&b.other), 3);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn add_remove_import_search() {
         let dir = temp_dir("bm");
         let mut b = Bookmarks::load(&dir);
@@ -428,7 +464,7 @@ mod tests {
             vec![Node::link("Rust", "https://www.rust-lang.org/"), Node::folder("News", vec![Node::link("BBC", "https://bbc.com/")])],
             vec![Node::link("Docs", "https://docs.rs/")],
         );
-        assert_eq!(n, 3);
+        assert_eq!(n, (3, 0));
         // Bar was not empty, so the import went into one folder.
         assert_eq!(b.bar.len(), 2);
         assert_eq!(b.bar[1].title, "Imported from Edge");

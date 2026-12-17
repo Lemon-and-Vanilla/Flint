@@ -261,11 +261,14 @@ impl App {
     /// The worker finished: merge the bookmarks and report what came over.
     pub fn on_import_done(&mut self, reply_to: isize, outcome: Outcome) {
         self.importing = false;
-        let bookmarks = self.bookmarks.import(&outcome.source, outcome.bar, outcome.other);
+        let (bookmarks, already) = self.bookmarks.import(&outcome.source, outcome.bar, outcome.other);
         self.favicons.clear_missing();
         self.relayout_all();
         let mut lines = vec![format!("Imported from {}:", outcome.source), String::new()];
         lines.push(format!("•  {} bookmark{}", thousands(bookmarks), if bookmarks == 1 { "" } else { "s" }));
+        if already > 0 {
+            lines.push(format!("    ({} you already had were skipped)", thousands(already)));
+        }
         lines.push(format!("•  {} history entr{}", thousands(outcome.history), if outcome.history == 1 { "y" } else { "ies" }));
         if !outcome.errors.is_empty() {
             lines.push(String::new());
