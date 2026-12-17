@@ -1844,6 +1844,19 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 mouse(hwnd, lp, App::on_lbutton_up);
                 LRESULT(0)
             }
+            WM_CAPTURECHANGED => {
+                // Something else took the mouse mid-press (Alt+Tab, a menu, a dialog), so
+                // the button-up will never come: end any tab drag or button press.
+                dispatch(move |app| {
+                    if let Some(wi) = app.window_index(hwnd) {
+                        let w = &mut app.windows[wi];
+                        if w.drag.take().is_some() | (std::mem::take(&mut w.pressed) != Hit::None) {
+                            w.invalidate();
+                        }
+                    }
+                });
+                LRESULT(0)
+            }
             WM_LBUTTONDBLCLK => {
                 mouse(hwnd, lp, App::on_double_click);
                 LRESULT(0)
