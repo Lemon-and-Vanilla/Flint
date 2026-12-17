@@ -29,7 +29,9 @@ impl Color {
         Color { a, ..c }
     }
     pub fn to_u8(self) -> (u8, u8, u8) {
-        ((self.r * 255.0) as u8, (self.g * 255.0) as u8, (self.b * 255.0) as u8)
+        // Round, so a colour read back from a hex value comes out the same (#808080, not #7f7f7f).
+        let c = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+        (c(self.r), c(self.g), c(self.b))
     }
     /// "#rrggbb".
     pub fn hex(self) -> String {
@@ -221,4 +223,16 @@ fn read_dword(key: windows::core::PCWSTR, value: windows::core::PCWSTR) -> Optio
         )
     };
     status.is_ok().then_some(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Color;
+
+    #[test]
+    fn colours_survive_a_round_trip() {
+        for hex in [0x000000, 0x808080, 0x0078d4, 0xffffff, 0x123456] {
+            assert_eq!(Color::rgb(hex).hex(), format!("#{hex:06x}"));
+        }
+    }
 }
