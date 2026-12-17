@@ -112,14 +112,37 @@ fn write_report(what: &str) {
     let _ = std::fs::create_dir_all(dir);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let log = dir.parent().map(|d| d.join("flint.log")).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    let tail: Vec<&str> = log.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect();
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let tail: Vec<String> =
+        log.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().map(|l| scrub(l, &home)).collect();
     let report = format!(
-        "Flint crash report\nFlint version: {}\nWindows: {}\nTime: {now}\n{what}\n\nLast log lines:\n{}\n",
+        "Flint crash report\nFlint version: {}\nWindows: {}\nTime: {now}\n{}\n\nLast log lines:\n{}\n",
         crate::winshell::VERSION,
         windows_version(),
+        scrub(what, &home),
         tail.join("\n")
     );
     let _ = std::fs::write(dir.join(format!("crash-{now}.txt")), report);
+}
+
+/// A crash report may be shared, so it shows no web addresses and no Windows
+/// username: addresses become "<address>" and the home folder "%USERPROFILE%".
+fn scrub(line: &str, home: &str) -> String {
+    let mut out: String =
+        line.split(' ').map(|w| if w.contains("://") { "<address>" } else { w }).collect::<Vec<_>>().join(" ");
+    if home.len() < 4 {
+        return out;
+    }
+    if out.is_ascii() && home.is_ascii() {
+        // Windows paths ignore case, so match the home folder in any case.
+        let home_l = home.to_ascii_lowercase();
+        while let Some(i) = out.to_ascii_lowercase().find(&home_l) {
+            out.replace_range(i..i + home.len(), "%USERPROFILE%");
+        }
+    } else {
+        out = out.replace(home, "%USERPROFILE%");
+    }
+    out
 }
 
 /// The newest report not yet shown or dismissed.
@@ -194,5 +217,22 @@ impl App {
         }
         mark_done(&notice.report);
         self.layout(wi);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scrub;
+
+    #[test]
+    fn crash_reports_hide_addresses_and_username() {
+        let home = r"C:\Users\Sam Smith";
+        let line = r"[1.0] startup: data=c:\users\sam smith\AppData\Local\Flint\User Data blocker=Ready";
+        assert_eq!(scrub(line, home), r"[1.0] startup: data=%USERPROFILE%\AppData\Local\Flint\User Data blocker=Ready");
+        let line = "[2.0] sleep: unloading tab 3 (https://mail.example.com/inbox?id=42)";
+        assert_eq!(scrub(line, home), "[2.0] sleep: unloading tab 3 <address>");
+        assert_eq!(scrub("nothing private here", home), "nothing private here");
+        let home = r"C:\Users\Zoë";
+        assert_eq!(scrub(r"path C:\Users\Zoë\x", home), r"path %USERPROFILE%\x");
     }
 }
