@@ -115,7 +115,8 @@ pub fn input_to_url(input: &str) -> String {
     if looks_like_url(s) {
         if s.contains("://") || s.starts_with("about:") || s.starts_with("edge:") || s.starts_with("file:") {
             s.to_string()
-        } else if s.starts_with("localhost") || s.starts_with("127.0.0.1") {
+        } else if s.starts_with("localhost") || s.starts_with("127.0.0.1") || is_home_network(s) {
+            // Routers and home servers usually answer only on plain http.
             format!("http://{s}")
         } else {
             format!("https://{s}")
@@ -169,8 +170,17 @@ pub fn looks_like_url(s: &str) -> bool {
         return true;
     }
     // "word.tld" or "word.tld/path"; avoid treating "3.5" or "e.g." as URLs.
-    let host = s.split(['/', '?', '#']).next().unwrap_or("");
-    let host = host.split(':').next().unwrap_or("");
+    let host_port = s.split(['/', '?', '#']).next().unwrap_or("");
+    let (host, port) = host_port.split_once(':').unwrap_or((host_port, ""));
+    // "homeserver:2283": a machine name with a port number.
+    if !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && !host.is_empty()
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    {
+        return true;
+    }
     let parts: Vec<&str> = host.split('.').collect();
     if parts.len() < 2 || parts.iter().any(|p| p.is_empty()) {
         return false;
@@ -178,6 +188,20 @@ pub fn looks_like_url(s: &str) -> bool {
     let tld = parts[parts.len() - 1];
     let is_ip = parts.len() == 4 && parts.iter().all(|p| p.parse::<u8>().is_ok());
     is_ip || (tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
+/// An address on the home network: a bare machine name ("homeserver"), a ".local"
+/// or ".lan" name, or a private IPv4 address (192.168.x.x, 10.x.x.x, 172.16-31.x.x).
+fn is_home_network(s: &str) -> bool {
+    let host = s.split(['/', '?', '#', ':']).next().unwrap_or("").to_ascii_lowercase();
+    if !host.contains('.') || host.ends_with(".local") || host.ends_with(".lan") || host.ends_with(".home.arpa") {
+        return true;
+    }
+    let p: Vec<u8> = host.split('.').filter_map(|x| x.parse().ok()).collect();
+    if p.len() != 4 || host.split('.').count() != 4 {
+        return false;
+    }
+    p[0] == 10 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && (16..=31).contains(&p[1]))
 }
 
 /// Decodes %XX escapes.
@@ -315,7 +339,12 @@ mod tests {
         assert_eq!(input_to_url("rust lang"), "https://www.google.com/search?q=rust+lang");
         assert_eq!(input_to_url("3.5"), "https://www.google.com/search?q=3.5");
         assert_eq!(input_to_url("e.g."), "https://www.google.com/search?q=e.g.");
-        assert_eq!(input_to_url("192.168.1.1"), "https://192.168.1.1");
+        assert_eq!(input_to_url("192.168.1.1"), "http://192.168.1.1");
+        assert_eq!(input_to_url("10.0.0.5:8080/admin"), "http://10.0.0.5:8080/admin");
+        assert_eq!(input_to_url("8.8.8.8"), "https://8.8.8.8");
+        assert_eq!(input_to_url("homeserver:2283"), "http://homeserver:2283");
+        assert_eq!(input_to_url("nas.local"), "http://nas.local");
+        assert_eq!(input_to_url("ratio 16:9"), "https://www.google.com/search?q=ratio+16%3A9");
         assert_eq!(input_to_url(r"C:\Users\me\My Page#1.html"), "file:///C:/Users/me/My%20Page%231.html");
         assert_eq!(input_to_url(r"\\nas\share\a.pdf"), "file://nas/share/a.pdf");
         assert_eq!(input_to_url("\"D:/x.svg\""), "file:///D:/x.svg");
