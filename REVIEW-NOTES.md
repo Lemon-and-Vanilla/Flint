@@ -112,7 +112,7 @@ which Flint can't speed up. Restoring 40 sleeping tabs adds nothing to start-up.
 
 | # | Idea | What it would buy | Cost |
 | --- | --- | --- | --- |
-| 1 | Make the history search itself faster on big histories | Even at 20 ms per key, a 100,000-page history is the slowest thing about typing. A search index on addresses would cut it to about 1 ms. | Medium |
+| 1 | Make the history search itself faster on big histories | Even at 20 ms per key, a 100,000-page history is the slowest thing about typing. A search index on addresses should make it much faster (an estimate; not measured). | Medium |
 | 2 | Let the password-fill script stop watching a page once it has settled | On pages with no login form, the script keeps watching every change to the page for as long as it's open. On busy sites (YouTube, chat apps) that's steady small work. | Small; needs a login test |
 | 3 | Resize only the visible tab's page when the window changes size | Every awake tab is resized on each step of a window resize, not just the one on screen. With many awake tabs, resizing gets slower. | Small to medium |
 | 4 | Stop the ad blocker's helper page from staying awake | After you use the shield menu once, its hidden helper page is asked about every new site, so it never goes back to sleep. | Small |
