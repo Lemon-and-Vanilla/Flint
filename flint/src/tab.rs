@@ -822,7 +822,12 @@ impl App {
         let Some(view) = &tab.view else { return };
         let title = read_string(|p| unsafe { view.webview.DocumentTitle(p) });
         // Pages without a <title> report their URL; show that as no title.
-        tab.title = if title == tab.url || title.starts_with("about:") { String::new() } else { title };
+        let title = if title == tab.url || title.starts_with("about:") { String::new() } else { title };
+        if title == tab.title {
+            // Nothing changed: skip the history write, the redraw and the session save.
+            return;
+        }
+        tab.title = title;
         let (url, title) = (tab.url.clone(), tab.title.clone());
         if is_web_url(&url) && !title.is_empty() && !self.windows[wi].private {
             if let Some(h) = self.history() {
