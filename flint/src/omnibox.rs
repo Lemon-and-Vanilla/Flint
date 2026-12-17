@@ -242,6 +242,14 @@ extern "system" fn edit_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
             WM_CHAR => match wp.0 {
                 // Swallow Enter/Escape/Ctrl+Enter (handled on key-down) to avoid the beep.
                 0x0D | 0x0A | 0x1B => LRESULT(0),
+                // Backspace deletes here (not on key-down, as Delete does): say so, or
+                // the suggestion it removed is filled straight back in.
+                0x08 => {
+                    DELETING.with(|d| d.set(true));
+                    let r = DefSubclassProc(hwnd, msg, wp, lp);
+                    DELETING.with(|d| d.set(false));
+                    r
+                }
                 // Ctrl+Backspace: delete the previous word (plain edit boxes insert a box).
                 0x7F => {
                     let text: Vec<u16> = get_text(hwnd).encode_utf16().collect();
