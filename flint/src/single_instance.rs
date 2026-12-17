@@ -61,7 +61,8 @@ pub fn is_running(data_dir: &Path) -> bool {
 pub fn acquire(data_dir: &Path, urls: &[String]) -> Status {
     let key = instance_key(data_dir);
     // Try a few times: the other instance may be just starting, or just exiting.
-    for _ in 0..40 {
+    // About 6 s: long enough for a Flint that is just closing to finish.
+    for _ in 0..120 {
         let name = HSTRING::from(format!("Local\\{key}"));
         let handle = unsafe { CreateMutexW(None, false, &name) };
         let already = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;

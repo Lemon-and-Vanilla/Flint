@@ -54,7 +54,7 @@ fn main() {
             MessageBoxW(
                 None,
                 windows::core::w!(
-                    "Flint is already open but isn't responding.\n\nWait a moment and try again. If it stays stuck, close Flint in Task Manager (Ctrl+Shift+Esc), then open it again."
+                    "Flint is still closing, or isn't responding.\n\nWait a few seconds and try again. If it stays stuck, close Flint in Task Manager (Ctrl+Shift+Esc), then open it again."
                 ),
                 windows::core::w!("Flint"),
                 MB_OK | MB_ICONWARNING,
