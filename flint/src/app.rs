@@ -681,7 +681,8 @@ impl App {
                     log!("sleep: unloading tab {}", tab.id);
                     tab.close_view();
                     changed = true;
-                } else if idle >= suspend_after && !tab.suspended {
+                } else if idle >= suspend_after && !tab.suspended && !tab.pinned {
+                    // Pinned tabs never sleep (mail and chat keep updating).
                     tab.try_suspend();
                 }
             }
