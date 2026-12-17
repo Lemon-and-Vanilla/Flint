@@ -49,5 +49,16 @@ fn main() {
             }
         }
         single_instance::Status::Forwarded => {}
+        single_instance::Status::NotResponding => unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW};
+            MessageBoxW(
+                None,
+                windows::core::w!(
+                    "Flint is already open but isn't responding.\n\nWait a moment and try again. If it stays stuck, close Flint in Task Manager (Ctrl+Shift+Esc), then open it again."
+                ),
+                windows::core::w!("Flint"),
+                MB_OK | MB_ICONWARNING,
+            );
+        },
     }
 }

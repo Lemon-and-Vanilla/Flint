@@ -30,6 +30,8 @@ pub fn instance_key(data_dir: &Path) -> String {
 pub enum Status {
     Primary(MutexGuard),
     Forwarded,
+    /// Another Flint has this profile open but isn't answering.
+    NotResponding,
 }
 
 pub struct MutexGuard(HANDLE);
@@ -75,9 +77,11 @@ pub fn acquire(data_dir: &Path, urls: &[String]) -> Status {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    // The other process never answered; run anyway rather than doing nothing.
-    crate::log!("single instance: could not reach running instance; starting anyway");
-    Status::Forwarded
+    // The other process holds this profile but never answered: it's hung or stuck
+    // closing. A second copy can't use the same profile, so say so instead of
+    // quietly doing nothing.
+    crate::log!("single instance: running instance not responding");
+    Status::NotResponding
 }
 
 fn forward(key: &str, urls: &[String]) -> bool {
