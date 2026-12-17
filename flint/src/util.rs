@@ -312,7 +312,21 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_ok()
+    if std::fs::write(&tmp, bytes).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    // Antivirus or a sync app can hold the file for a moment: try the swap a few times.
+    for attempt in 0..3 {
+        if std::fs::rename(&tmp, path).is_ok() {
+            return true;
+        }
+        if attempt < 2 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    false
 }
 
 #[cfg(test)]
@@ -352,5 +366,32 @@ mod tests {
         assert_eq!(without_login("https://a.b/x?u=c@d"), "https://a.b/x?u=c@d");
         assert_eq!(host_of("https://www.Example.com:8080/x"), Some("example.com".into()));
         assert_eq!(strip_scheme("https://www.example.com/a"), "example.com/a");
+    }
+
+    #[test]
+    fn saving_waits_out_a_brief_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("flint-save-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("data.json");
+        std::fs::write(&path, "old").unwrap();
+        let lock = || std::fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+        // Locked briefly (like an antivirus scan): the save still lands.
+        let held = lock();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            drop(held);
+        });
+        assert!(write_atomic(&path, b"new"));
+        t.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        // Locked the whole time: reported as failed, old file intact, no leftover.
+        let held = lock();
+        assert!(!write_atomic(&path, b"newer"));
+        drop(held);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert!(!dir.join("data.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
