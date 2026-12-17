@@ -1,3 +1,147 @@
+# Ponder review (Dec 17, 2026)
+
+You asked for 30 minutes; the run went from 00:33 to about 01:05. Everything is on
+the branch `ponder/2026-12-17-0033` (34 commits, one fix each), not merged, not
+installed. Your real profile was only read (the log), never changed. Test windows
+opened on the second screen.
+
+## Coverage
+
+All 67 files on the list (Flint's code, pages, scripts, installer, build files and
+docs) were read in full by five reviewers, each through five lenses: bugs, wrong
+logic, mismatches with your plan, rough edges for you, and privacy. Left out on
+purpose: the bundled ad blocker (uBlock Origin Lite, someone else's code) and
+`spike/` (an old experiment). A sixth reviewer then read every fix from this run,
+and found five problems in my own fixes; all are fixed below (#28 to #33).
+
+## What's working
+
+- The real log from your everyday copy shows no errors.
+- Private windows: not saved to the session, history or closed-tab list; the
+  private profile and ad blocker are reset when the last one closes.
+- The "freeze" protections: a locked bookmarks, passwords or extensions file is
+  never saved over (settings now too, #7).
+- Drawing, screen scaling (DPI), light/dark mode and accent colour, keyboard
+  handling and the message loop all checked and found sound.
+- iframes inside a web page can't send commands to flint:// pages (ruled out
+  below).
+
+## Fixed
+
+| # | Problem | Fix | How it was checked |
+|---|---|---|---|
+| 1 | Crash reports included web addresses and your Windows username | Both are replaced before the report is written | Test |
+| 2 | 192.168.1.1, myserver:2283 or nas.local opened as https (fails) or searched | Home-network addresses open as http | Tests |
+| 3 | Opening Flint while it was frozen did nothing at all | A message says it's closing or stuck, and how to fix it | Code traced |
+| 4 | Ad-blocker shield could show "off" wrongly in private windows, or record a change the blocker never made | Private windows always show on; only confirmed changes count | Code traced |
+| 5 | A password Flint suggested was lost if saving offers were off for the site | It's always saved (see "Decisions I made") | Code traced |
+| 6 | A home-server name appeared in docs and tests | Replaced with "myserver" | Search |
+| 7 | A settings file locked by antivirus at start-up was replaced by default settings | Left alone for that run; a damaged one is kept as settings.json.bad | Test |
+| 8 | A save failed outright if antivirus held the file for a moment, leaving a .tmp file | Three tries over about 100 ms; the .tmp is removed | Test |
+| 9 | A window last used on an unplugged monitor reopened off-screen | It opens centred on the main screen | Code traced |
+| 10 | Pinned tabs froze after 5 minutes in the background, though the plan says pinned tabs don't sleep | Pinned tabs never freeze | Tests pass; code traced |
+| 11 | Links from other apps could open in a private window (no history) | They go to a normal window | Code traced; reviewed |
+| 12 | Clearing browsing data could stick on "Clearing..." | It answers, and the page shows the failure | Code traced |
+| 13 | Clearing a bookmark's address saved a Google search link | The old address is kept | Code traced |
+| 14 | A page that crashes on load reloaded forever | A second crash within 30 s stops at the error page | Reproduced in a test copy, fixed, rechecked |
+| 15 | Text left in the address bar stayed after the page moved on | It's replaced, unless you're typing | Code traced |
+| 16 | Alt+Tab during a tab drag left the drag stuck to the mouse | Losing the mouse ends the drag | Code traced; reviewed |
+| 17 | After several crashes, old crash notices came back one per start | Only the newest is offered | Test |
+| 18 | The bookmark star missed x.com when the page was x.com/ | Matched (only for a bare site name, #33) | Test |
+| 19 | A late title was filed in history under the next page; huge titles slowed drawing | Filed under the right page; capped at 500 characters | Test copy (#30) |
+| 20 | Allowing ads on a site wrote the site's name to the log (even from private windows) | The log no longer names it | Search |
+| 21 | Some accent colours came back one shade off | Rounded correctly | Test |
+| 22 | Extension names with "&" showed wrongly in menus | Shown as written | Code traced |
+| 23 | "Add password" with a bare word saved it for google.com | Needs a website address | Code traced |
+| 24 | The speed test failed without CARGO_TARGET_DIR set | Falls back to the default build folder | Path checked |
+| 25 | README.md was empty; speed-pass notes said "not merged" | README written; notes corrected | Read |
+| 26 | In full screen, Ctrl+T/L typed into a hidden address bar; Ctrl+K did nothing | These leave full screen first | Code traced only (needs a keypress) |
+| 27 | History "Show more" skipped pages visited in the same second; ticked rows stayed ticked after a new search | Exact continuation; search clears ticks | Test; History page checked in a test copy |
+| 28 | Importing bookmarks twice doubled them | Ones you have are skipped, and the summary says so | Test |
+| 29 | (from #2) "10:30" and "16:9" opened as addresses | They're searches again | Tests |
+| 30 | (from #19) History could still take the old title at page load | Uses the loaded page's own title | Test copy |
+| 31 | (from #3) A Flint that was only closing was called "not responding" after 2 s | Waits about 6 s; message says it may be closing | Code traced |
+| 32 | (from #12) If the engine wasn't ready, history was cleared and then an error shown | Checks the engine first | Code traced |
+| 33 | (from #18) /docs and /docs/ were treated as the same bookmark | Only bare site names match loosely | Test |
+| 34 | The save-retry test had a thin timing margin | Wider margin | Test |
+
+Tests: 16 at the start, 24 now (plus the speed test), all passing.
+
+## Found, not fixed
+
+| # | Problem | When it bites | Status | Why not fixed / effort |
+|---|---|---|---|---|
+| 1 | Closing a window with other windows open loses its tabs for good (Ctrl+Shift+T restores single tabs only) | Clicking X on the wrong window | Confirmed | Needs a "reopen closed window" feature; 1 to 2 hours |
+| 2 | The engine dying leaves blank windows until Flint is restarted | Rare WebView2 crash | Confirmed | Auto-recover is a feature (already on the "next" list) |
+| 3 | 60+ tabs on the top strip run off the window; "+" goes off-screen | Many tabs, top layout | Confirmed | Needs a scrolling strip or tab list; design choice |
+| 4 | Tab sleeping unloads a background tab with unsent typing | Long forms left in background tabs for 30 min | Likely | Needs a check for edited pages; 1 hour |
+| 5 | Removing an extension can leave it running until restart; installs have no time limit | Extension store use | Confirmed by reviewer, not rechecked by me | 1 to 2 hours |
+| 6 | Extensions are installed without checking the store's signature | Only matters if the download is tampered with | Confirmed | Security work; 2+ hours |
+| 7 | Update feed isn't signed | When updates are switched on | Confirmed | Decide before turning updates on |
+| 8 | The installer doesn't check that WebView2 is present | Windows 10 or stripped PCs | Confirmed | 30 minutes |
+| 9 | Uninstall doesn't check which copy it's removing, or wait for Flint to close fully | Uninstalling within 8 s of closing | Likely | 30 minutes |
+| 10 | Pop-ups don't need a click to open and can steal focus | Pushy sites | Confirmed | Product choice: block pop-ups without a click? |
+| 11 | Importing passwords from a file overwrites newer saved ones with older ones from the file | Re-importing an old export | Confirmed | Your call: which one should win? |
+| 12 | A big import can freeze the window for a moment | Huge histories | Likely | Move to a background thread; 1 hour |
+| 13 | Window position isn't saved when Windows shuts down with Flint open | Shutdown, then restart | Likely | Save on shutdown; 30 minutes |
+| 14 | Ctrl+N from the second screen opens on the main one, exactly over the old window | Two monitors | Confirmed | Small; open on the current screen |
+| 15 | Emoji in tab titles draw in black and white | Sites with emoji titles | Likely | Small rendering change |
+| 16 | Crash reports hide the username only when the folder name's case matches exactly, if it has accented letters | Rare | Confirmed | Small |
+| 17 | Docs out of date: PHASE4/5 results, the CLAUDE.md map, install script doesn't run --register | Reading the docs | Confirmed | 30 minutes |
+
+## Doesn't match your decisions
+
+- **Pinned tabs and sleeping:** the plan says pinning exempts a tab from sleeping,
+  but pinned tabs were still frozen. Fixed (#10).
+- **"Private saves nothing" vs a suggested password:** in a private window a
+  password Flint suggests is still lost, because saving it would break "private
+  saves nothing". Should Flint ask before saving it there?
+
+## Ideas
+
+| # | Idea | What it gives you | Size of job |
+|---|---|---|---|
+| 1 | Reopen closed window (Ctrl+Shift+T and the palette) | No more lost windows (problem #1) | 1 to 2 hours |
+| 2 | Engine auto-recover | Flint heals itself after a WebView2 crash | 2 hours |
+| 3 | A first-run page for friends | Explains import, the ad blocker and passwords | 1 hour |
+| 4 | Site permissions page | See and take back camera, location, notifications | 2 hours |
+| 5 | Scrolling tab strip with an "all tabs" list | Many tabs stay usable | 2 hours |
+| 6 | "Pop-up blocked" indicator | Know when a site tried to open one | 1 hour |
+| 7 | A notice when saving fails | You'd know a change didn't stick | 1 hour |
+| 8 | Undo for deleted bookmarks | Mistakes are free | 1 hour |
+| 9 | Clear the clipboard a minute after copying a password | Passwords don't linger | 30 minutes |
+| 10 | Profile backup and restore | Move to a new PC easily | 2 hours |
+
+## Ruled out
+
+- **iframes commanding flint:// pages:** Flint only listens to the top page's
+  messages; frames use a separate channel Flint never opens.
+- **Ad blocker not answering "allow ads":** uBlock Origin Lite always replies with
+  the new level; only a timeout goes unanswered.
+
+## Decisions I made
+
+- A password you asked Flint to suggest is saved even when saving offers are off
+  or the site is set to "never" (normal windows only): you chose to make it, and
+  losing it could lock you out of the new account. Easy to reverse if you'd rather
+  Flint ask.
+- Text pages without a title are filed in history under their shortened address
+  (the engine's name for them), as the tab strip already shows.
+- Bookmark imports skip links you already have, rather than asking.
+
+## Still untested
+
+- #26 (full screen) needs a real keypress in a test window; I don't press keys on
+  your desktop. Try F11, then Ctrl+T.
+- The "Flint is still closing" message (#3, #31) would pop up on your main screen,
+  so it was checked by reading the code only.
+- Off-screen window recovery (#9) needs a monitor unplugged.
+
+## To use the fixes
+
+Nothing was merged or installed. To try them, merge the branch into main, build,
+and install as usual once Flint is closed. To undo everything, delete the branch.
+
 # A long look at Flint (Dec 16, 2026)
 
 I read through all of Flint's code (about 14,000 lines), had a second reviewer go
@@ -140,3 +284,17 @@ down, and pages seemed to take 2.3 s.
 
 Typing speed in the address bar in Flint itself (only the search was timed), how
 smooth resizing is with many awake tabs, and memory with many real sites open.
+
+# Ponder log
+
+One line per area: when it was last reviewed, how thoroughly, and what's open.
+The next ponder run reads this first and starts where coverage is oldest.
+
+| Area | Last reviewed | How | Still open |
+|---|---|---|---|
+| Windows and drawing (app, window, paint, render, theme, shortcuts, palette, main) | Dec 17, 2026 | Read in full + fixes reviewed | Closed windows lost; tab strip overflow; Ctrl+N placement; emoji |
+| Tabs and pages (tab, omnibox, internal, pages_backend, flint/pages) | Dec 17, 2026 | Read in full + fixes reviewed | Pop-ups without a click; unsent typing in sleeping tabs |
+| Saved data (settings, bookmarks, history, session, favicons, import, passwords) | Dec 17, 2026 | Read in full + fixes reviewed | Password import overwrites newer; big import freezes UI |
+| Ad blocker and extensions (blocker, extensions, ext_ui, ext_popup, ext_shim) | Dec 17, 2026 | Read in full | Ghost extension after remove; no install time limit; no signature check |
+| Windows integration (updater, winshell, single_instance, crash) | Dec 17, 2026 | Read in full + fixes reviewed | Update feed unsigned; shutdown doesn't save placement |
+| Installer, scripts, docs | Dec 17, 2026 | Read in full | WebView2 check; uninstall checks; PHASE4/5 and map out of date |
