@@ -752,6 +752,12 @@ impl App {
             tab.url = src;
             tab.favicon = None;
             tab.favicon_bmp = None;
+            // The page moved on (a link, a redirect): drop text typed earlier and left
+            // in the address bar, unless the user is typing there right now.
+            let typing = self.windows[wi].active == ti && self.windows[wi].omnibox.focused;
+            if !typing {
+                self.windows[wi].tabs[ti].draft = None;
+            }
         }
         if self.windows[wi].active == ti {
             self.sync_omnibox(wi);
