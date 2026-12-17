@@ -172,12 +172,15 @@ pub fn looks_like_url(s: &str) -> bool {
     // "word.tld" or "word.tld/path"; avoid treating "3.5" or "e.g." as URLs.
     let host_port = s.split(['/', '?', '#']).next().unwrap_or("");
     let (host, port) = host_port.split_once(':').unwrap_or((host_port, ""));
-    // "myserver:2283": a machine name with a port number.
+    // "myserver:2283" or "10.0.0.5:8080": a machine name or IP address with a port.
+    // Not "10:30", "16:9" or "python:3": those are searches.
+    let ip4 = |h: &str| h.split('.').count() == 4 && h.split('.').all(|p| p.parse::<u8>().is_ok());
     if !port.is_empty()
         && port.len() <= 5
         && port.bytes().all(|b| b.is_ascii_digit())
         && !host.is_empty()
         && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+        && (ip4(host) || (host.bytes().any(|b| b.is_ascii_alphabetic()) && (port.len() >= 3 || host.contains('.'))))
     {
         return true;
     }
@@ -359,6 +362,11 @@ mod tests {
         assert_eq!(input_to_url("myserver:2283"), "http://myserver:2283");
         assert_eq!(input_to_url("nas.local"), "http://nas.local");
         assert_eq!(input_to_url("ratio 16:9"), "https://www.google.com/search?q=ratio+16%3A9");
+        for search in ["10:30", "16:9", "python:3", "note:5"] {
+            assert!(!looks_like_url(search), "{search} should be a search");
+        }
+        assert!(looks_like_url("nas.local:5000"));
+        assert!(looks_like_url("router:8080"));
         assert_eq!(input_to_url(r"C:\Users\me\My Page#1.html"), "file:///C:/Users/me/My%20Page%231.html");
         assert_eq!(input_to_url(r"\\nas\share\a.pdf"), "file://nas/share/a.pdf");
         assert_eq!(input_to_url("\"D:/x.svg\""), "file:///D:/x.svg");
