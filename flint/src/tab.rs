@@ -1,7 +1,7 @@
 //! Tabs: each one owns (at most) one WebView2 controller. A tab without a
 //! controller is "unloaded": it keeps its URL and title and loads when shown.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler,
@@ -60,6 +60,8 @@ pub struct Tab {
     /// Text typed into the address bar but not yet submitted.
     pub draft: Option<String>,
     pub crashed: bool,
+    /// When Flint last reloaded this tab after its page crashed (to stop a crash loop).
+    pub crash_reloaded: Option<Instant>,
     /// "Restart this tab?" is on screen, or was last answered "No" at this time.
     pub restart_asking: bool,
     pub restart_declined: Option<Instant>,
@@ -98,6 +100,7 @@ impl Tab {
             typed_nav: false,
             draft: None,
             crashed: false,
+            crash_reloaded: None,
             restart_asking: false,
             restart_declined: None,
             pw_form: false,
@@ -957,7 +960,11 @@ impl App {
         let active = self.windows[wi].active == ti;
         let tab = &mut self.windows[wi].tabs[ti];
         tab.loading = false;
-        if active {
+        // A page that crashes again right after being reloaded would loop forever:
+        // leave it on the engine's error page, where Reload still works.
+        let looping = tab.crash_reloaded.is_some_and(|t| t.elapsed() < Duration::from_secs(30));
+        if active && !looping {
+            tab.crash_reloaded = Some(Instant::now());
             if let Some(v) = &tab.view {
                 unsafe {
                     let _ = v.webview.Reload();
