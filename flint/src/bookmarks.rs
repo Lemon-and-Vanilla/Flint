@@ -79,10 +79,18 @@ pub struct BookmarkMatch {
     pub url: String,
 }
 
-/// The same page, allowing for a trailing "/" ("https://x.com" and "https://x.com/"),
-/// so the star finds a bookmark whose address was typed without it.
+/// The same page, allowing for the "/" after a bare site name ("https://x.com" and
+/// "https://x.com/"), so the star finds a bookmark typed without it. Deeper paths
+/// must match exactly: on some sites "/a" and "/a/" are different pages.
 fn same_page(a: &str, b: &str) -> bool {
-    a == b || a.trim_end_matches('/') == b.trim_end_matches('/')
+    fn site_root(u: &str) -> &str {
+        let t = u.strip_suffix('/').unwrap_or(u);
+        match t.split_once("://") {
+            Some((_, rest)) if !rest.contains(['/', '?', '#']) => t,
+            _ => u,
+        }
+    }
+    a == b || site_root(a) == site_root(b)
 }
 
 impl Bookmarks {
@@ -431,6 +439,8 @@ mod tests {
         assert!(b.contains_url("https://example.com/"));
         assert!(b.remove_url("https://example.com/"));
         assert!(!b.contains_url("https://example.com"));
+        b.add("Docs", "https://example.com/docs");
+        assert!(!b.contains_url("https://example.com/docs/"), "deeper paths must match exactly");
         let _ = std::fs::remove_dir_all(dir);
     }
 
