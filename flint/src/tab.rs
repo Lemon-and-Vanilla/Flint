@@ -412,8 +412,8 @@ impl App {
         let mut tab = w.tabs.remove(ti);
         tab.pinned = !tab.pinned;
         let pinned_count = w.tabs.iter().filter(|t| t.pinned).count();
-        let at = if tab.pinned { pinned_count } else { pinned_count };
-        w.tabs.insert(at, tab);
+        // Pinning puts the tab last among the pinned; unpinning, first among the rest.
+        w.tabs.insert(pinned_count, tab);
         if let Some(id) = active_id {
             w.active = w.tabs.iter().position(|t| t.id == id).unwrap_or(0);
         }

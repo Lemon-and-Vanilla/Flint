@@ -247,7 +247,7 @@ extern "system" fn edit_subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _
                     let text: Vec<u16> = get_text(hwnd).encode_utf16().collect();
                     let (start, end) = get_selection(hwnd);
                     let (start, end) = (start.min(text.len()), end.min(text.len()));
-                    let mut cut = if start != end { start } else { start };
+                    let mut cut = start;
                     if start == end {
                         while cut > 0 && text[cut - 1] == b' ' as u16 {
                             cut -= 1;
