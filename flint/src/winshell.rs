@@ -14,13 +14,14 @@ use windows::{
         System::{
             Com::{
                 CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
-                StructuredStorage::PROPVARIANT,
+                STGM_READWRITE, StructuredStorage::PROPVARIANT,
             },
             Registry::*,
         },
         UI::{
             Shell::{
-                IShellLinkW, PropertiesSystem::IPropertyStore, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify,
+                IShellLinkW, PropertiesSystem::IPropertyStore, SHCNE_ASSOCCHANGED, SHCNE_UPDATEITEM, SHCNF_IDLIST,
+                SHCNF_PATHW, SHChangeNotify,
                 SetCurrentProcessExplicitAppUserModelID, ShellExecuteW, ShellLink,
             },
             WindowsAndMessaging::{
@@ -151,6 +152,54 @@ fn make_shortcut(exe: &Path, lnk: &Path) {
     }
 }
 
+fn taskbar_pins_dir() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(appdata).join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"))
+}
+
+/// A taskbar pin made before Flint had its app ID shows up as a second Flint button
+/// next to the running one. Gives pins of this flint.exe the ID, so Windows groups the
+/// running Flint with its pin. Returns how many pins it changed.
+fn fix_taskbar_pins(dir: &Path, exe: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let want = PROPVARIANT::from(APP_ID);
+    let exe = exe.to_string_lossy().to_lowercase();
+    let mut fixed = 0;
+    for entry in entries.flatten() {
+        let lnk = entry.path();
+        if !lnk.extension().is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+            continue;
+        }
+        unsafe {
+            let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER) else { break };
+            let (Ok(file), Ok(props)) = (link.cast::<IPersistFile>(), link.cast::<IPropertyStore>()) else { continue };
+            let path = HSTRING::from(lnk.as_os_str());
+            if file.Load(&path, STGM_READWRITE).is_err() {
+                continue;
+            }
+            let mut buf = [0u16; 1024];
+            if link.GetPath(&mut buf, std::ptr::null_mut(), 0).is_err() {
+                continue;
+            }
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            if String::from_utf16_lossy(&buf[..len]).to_lowercase() != exe {
+                continue;
+            }
+            if props.GetValue(&PKEY_AppUserModel_ID).is_ok_and(|v| v == want) {
+                continue;
+            }
+            if props.SetValue(&PKEY_AppUserModel_ID, &want).is_ok()
+                && props.Commit().is_ok()
+                && file.Save(PCWSTR::null(), true).is_ok()
+            {
+                SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(path.as_ptr() as _), None);
+                fixed += 1;
+            }
+        }
+    }
+    fixed
+}
+
 fn folder_size(dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
     entries
@@ -240,6 +289,12 @@ pub fn refresh_registration() {
 
 fn refresh_now() {
     let Ok(exe) = std::env::current_exe() else { return };
+    if let Some(dir) = taskbar_pins_dir() {
+        let fixed = fix_taskbar_pins(&dir, &exe);
+        if fixed > 0 {
+            crate::log!("taskbar: gave {fixed} old Flint pin(s) Flint's app ID");
+        }
+    }
     let expected = format!("\"{}\"", exe.to_string_lossy());
     let current = get(&format!(r"{CLIENT_KEY}\shell\open\command"), None);
     let version = get(UNINSTALL_KEY, Some("DisplayVersion"));
@@ -341,4 +396,42 @@ pub fn uninstall(data_dir: &Path) {
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .spawn();
     // Exit straight away so the helper can delete flint.exe.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain_shortcut(target: &str, lnk: &Path) {
+        unsafe {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            link.SetPath(&HSTRING::from(target)).unwrap();
+            link.cast::<IPersistFile>().unwrap().Save(&HSTRING::from(lnk.as_os_str()), true).unwrap();
+        }
+    }
+
+    #[test]
+    fn old_taskbar_pins_get_the_app_id() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        }
+        let dir = std::env::temp_dir().join(format!("flint-pin-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = Path::new(r"C:\Fake\Programs\Flint\flint.exe");
+        plain_shortcut(r"C:\Fake\Programs\Flint\flint.exe", &dir.join("Flint.lnk"));
+        plain_shortcut(r"C:\Fake\Other\other.exe", &dir.join("Other.lnk"));
+        std::fs::write(dir.join("notes.txt"), "not a shortcut").unwrap();
+
+        assert_eq!(fix_taskbar_pins(&dir, exe), 1, "the old Flint pin is fixed");
+        assert_eq!(fix_taskbar_pins(&dir, exe), 0, "and left alone once it has the ID");
+        let id = |name: &str| unsafe {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            link.cast::<IPersistFile>().unwrap().Load(&HSTRING::from(dir.join(name).as_os_str()), STGM_READWRITE).unwrap();
+            link.cast::<IPropertyStore>().unwrap().GetValue(&PKEY_AppUserModel_ID).unwrap().to_string()
+        };
+        assert_eq!(id("Flint.lnk"), APP_ID);
+        assert_eq!(id("Other.lnk"), "", "other apps' pins are untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
