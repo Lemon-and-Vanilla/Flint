@@ -1004,7 +1004,8 @@ impl App {
                 }
             }
             self.env = None;
-            log!("engine exited; restart Flint to recover");
+            log!("engine exited; starting it again");
+            self.restart_engine_soon();
             return;
         }
         if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {

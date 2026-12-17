@@ -58,6 +58,8 @@ pub const TIMER_SPINNER: usize = 4;
 pub const TIMER_BRIDGE: usize = 5;
 /// Extension update check: a while after launch, then every few hours.
 const TIMER_EXT_UPDATES: usize = 6;
+/// Start the engine again a moment after it stopped by itself.
+const TIMER_ENGINE_RESTART: usize = 7;
 const EXT_UPDATE_DELAY_MS: u32 = 60_000;
 const EXT_UPDATE_AGAIN_MS: u32 = 6 * 3600 * 1000;
 
@@ -98,6 +100,10 @@ pub struct App {
     spinner_running: bool,
     session_timer: bool,
     exiting: bool,
+    /// Times the engine was started again after stopping by itself (to stop a loop).
+    engine_restarts: u32,
+    /// An engine restart is waiting or under way.
+    engine_recovering: bool,
     pub last_active_window: HWND,
     pub bookmarks: Bookmarks,
     pub settings: Settings,
@@ -244,6 +250,8 @@ pub fn run(cli: Cli) -> windows::core::Result<()> {
         spinner_running: false,
         session_timer: false,
         exiting: false,
+        engine_restarts: 0,
+        engine_recovering: false,
         last_active_window: HWND::default(),
         bookmarks: Bookmarks::load(&cli.data_dir),
         settings,
@@ -504,13 +512,52 @@ impl App {
                     let ti = self.windows[wi].active;
                     self.ensure_view(wi, ti);
                 }
+                if std::mem::take(&mut self.engine_recovering) {
+                    log!("engine restarted");
+                    self.show_bar_everywhere(|| {
+                        crate::bar::Bar::message(
+                            crate::render::glyph::INFO,
+                            "The page engine stopped, so Flint restarted it and reloaded your tabs.",
+                        )
+                    });
+                }
             }
             (Err(e), _) => self.engine_failed(&format!("{e}")),
             (Ok(()), None) => self.engine_failed("no environment returned"),
         }
     }
 
+    /// The engine stopped by itself: start it again in a moment (at most 3 times).
+    pub fn restart_engine_soon(&mut self) {
+        if self.engine_recovering || self.exiting {
+            return;
+        }
+        // Its views are gone, and so is the private profile with them.
+        self.blocker.close_bridge();
+        self.private_blocker = crate::blocker::PrivateBlocker::NotStarted;
+        self.extensions.private_added.clear();
+        if self.engine_restarts >= 3 {
+            log!("engine keeps stopping; not restarting it again");
+            self.show_bar_everywhere(|| {
+                crate::bar::Bar::message(crate::render::glyph::INFO, "The page engine keeps stopping. Close and reopen Flint to recover.")
+            });
+            return;
+        }
+        self.engine_restarts += 1;
+        self.engine_recovering = true;
+        unsafe { SetTimer(Some(self.msg_hwnd), TIMER_ENGINE_RESTART, 1_500, None) };
+    }
+
     fn engine_failed(&mut self, why: &str) {
+        if self.engine_recovering {
+            // Flint is already open: say so in the window rather than quitting.
+            self.engine_recovering = false;
+            log!("engine failed to restart: {why}");
+            self.show_bar_everywhere(|| {
+                crate::bar::Bar::message(crate::render::glyph::INFO, "The page engine stopped and couldn't restart. Close and reopen Flint.")
+            });
+            return;
+        }
         log!("engine failed to start: {why}");
         let text = HSTRING::from(format!(
             "Flint couldn't start the Microsoft Edge WebView2 engine.\n\n{why}\n\nMake sure the WebView2 Runtime is installed."
@@ -623,6 +670,13 @@ impl App {
                     self.env = None;
                     unsafe { PostQuitMessage(0) };
                 }
+            }
+            TIMER_ENGINE_RESTART => {
+                unsafe {
+                    let _ = KillTimer(Some(self.msg_hwnd), TIMER_ENGINE_RESTART);
+                }
+                log!("engine: starting again");
+                self.start_engine();
             }
             TIMER_SPINNER => self.tick_spinner(),
             TIMER_BRIDGE => self.poll_bridge(),
