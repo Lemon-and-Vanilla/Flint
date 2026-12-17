@@ -101,6 +101,8 @@
 <div class="card">
   <div class="row"><div class="grow">Import bookmarks and history<div class="sub">From Opera GX, Chrome or Edge.</div></div><button id="import">Import…</button></div>
   <div class="row"><div class="grow">Clear browsing data<div class="sub">History, cookies and site data, or cached files.</div></div><button id="clear">Clear…</button></div>
+  <div class="row"><div class="grow">Back up your data<div class="sub">Bookmarks, history, saved passwords, settings, open tabs and extensions, copied to a folder you choose.</div></div><button id="backup">Back up…</button></div>
+  <div class="row"><div class="grow">Restore a backup<div class="sub">Replaces your data with a backup. It takes effect the next time you open Flint.</div></div><button id="restore">Restore…</button></div>
 </div>
 
 <h2>About</h2>
@@ -262,5 +264,15 @@ const loadPerms = async () => {
   }
 };
 loadPerms();
+$('#backup').onclick = async () => {
+  const r = await flint.call('backup');
+  if (r && r.ok) toast('Backed up to ' + r.folder);
+  else if (r && !r.cancelled) toast('Couldn\u2019t back up: ' + (r.error || 'unknown error'));
+};
+$('#restore').onclick = async () => {
+  const r = await flint.call('restore');
+  if (r && r.ok) toast('Backup ready. Close and reopen Flint to finish restoring.');
+  else if (r && !r.cancelled) toast(r.error && r.error.includes('a Flint backup') ? r.error : 'Couldn\u2019t restore: ' + (r.error || 'unknown error'));
+};
 </script>
 </body></html>

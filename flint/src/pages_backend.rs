@@ -213,6 +213,75 @@ impl App {
                     Err(_) => Some(json!({ "ok": false, "list": [] })),
                 }
             }
+            // Back up your data into a folder you pick.
+            "backup" => {
+                let (wi, _) = self.find_tab(tab_id)?;
+                let hwnd = self.windows[wi].hwnd;
+                crate::app::after(move || {
+                    let parent = crate::backup::pick_folder(hwnd, "Choose where to save the backup");
+                    crate::app::dispatch(move |app| {
+                        let data = match parent {
+                            None => json!({ "ok": false, "cancelled": true }),
+                            Some(parent) => {
+                                let data_dir = app.data_dir.clone();
+                                let r = crate::backup::back_up(&data_dir, &parent, |to| {
+                                    app.history().is_some_and(|h| h.copy_to(to))
+                                });
+                                match r {
+                                    Ok(dir) => json!({ "ok": true, "folder": dir.to_string_lossy() }),
+                                    Err(e) => json!({ "ok": false, "error": e }),
+                                }
+                            }
+                        };
+                        app.reply_page(tab_id, "settings", id, data);
+                    });
+                });
+                None
+            }
+            // Restore a backup: it goes into place the next time Flint starts.
+            "restore" => {
+                let (wi, _) = self.find_tab(tab_id)?;
+                let hwnd = self.windows[wi].hwnd;
+                crate::app::after(move || {
+                    let picked = crate::backup::pick_folder(hwnd, "Choose a Flint backup folder");
+                    let data = match picked {
+                        None => json!({ "ok": false, "cancelled": true }),
+                        Some(dir) if !crate::backup::is_backup(&dir) => {
+                            json!({ "ok": false, "error": "That folder isn\u{2019}t a Flint backup." })
+                        }
+                        Some(dir) => {
+                            let yes = unsafe {
+                                windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
+                                    Some(hwnd),
+                                    &windows::core::HSTRING::from(
+                                        "Restore this backup?\n\nYour current bookmarks, history, saved passwords, settings, open tabs and extensions will be replaced by the ones in the backup. This can\u{2019}t be undone.\n\nThe backup is put in place the next time you open Flint.",
+                                    ),
+                                    windows::core::w!("Restore backup"),
+                                    windows::Win32::UI::WindowsAndMessaging::MB_YESNO
+                                        | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING
+                                        | windows::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON2,
+                                )
+                            } == windows::Win32::UI::WindowsAndMessaging::IDYES;
+                            if yes {
+                                json!({ "pending": dir.to_string_lossy() })
+                            } else {
+                                json!({ "ok": false, "cancelled": true })
+                            }
+                        }
+                    };
+                    crate::app::dispatch(move |app| {
+                        let data = match data.get("pending").and_then(Value::as_str) {
+                            Some(dir) => match crate::backup::stage_restore(&app.data_dir, std::path::Path::new(dir)) {
+                                Ok(()) => json!({ "ok": true }),
+                                Err(e) => json!({ "ok": false, "error": e }),
+                            },
+                            None => data,
+                        };
+                        app.reply_page(tab_id, "settings", id, data);
+                    });
+                });
+                None
+            }
             "permission_reset" => {
                 let origin = str_arg(args, "origin").to_string();
                 let kind = COREWEBVIEW2_PERMISSION_KIND(args.get("kind").and_then(Value::as_i64).unwrap_or(-1) as i32);

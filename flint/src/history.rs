@@ -107,6 +107,15 @@ impl History {
             .unwrap_or_default()
     }
 
+    /// Writes a consistent copy of the database to `path` (for backups; it's open).
+    pub fn copy_to(&self, path: &Path) -> bool {
+        let r = self.db.execute("VACUUM INTO ?1", params![path.to_string_lossy()]);
+        if let Err(e) = &r {
+            crate::log!("history: copy failed: {e}");
+        }
+        r.is_ok()
+    }
+
     pub fn delete(&self, url: &str) {
         self.last_search.take();
         let _ = self.db.execute("DELETE FROM urls WHERE url = ?1", params![url]);

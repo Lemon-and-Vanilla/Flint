@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod backup;
 mod bar;
 mod blocker;
 mod bookmarks;

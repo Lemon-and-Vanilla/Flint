@@ -223,6 +223,8 @@ pub fn run(cli: Cli) -> windows::core::Result<()> {
     };
     MSG_HWND.with(|h| h.set(msg_hwnd));
 
+    // A backup picked in Settings > Restore goes into place before anything is read.
+    crate::backup::apply_pending(&cli.data_dir);
     let settings = Settings::load(&cli.data_dir);
     let theme = settings.theme();
     crate::internal::set_page_accent(&theme);
