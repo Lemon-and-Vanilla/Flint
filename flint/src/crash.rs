@@ -162,7 +162,13 @@ pub fn pending(data_dir: &Path) -> Option<Notice> {
             let _ = std::fs::remove_file(p);
         }
     }
-    let report = reports.into_iter().rev().find(|p| !p.to_string_lossy().ends_with(".done.txt"))?;
+    let mut open: Vec<PathBuf> = reports.into_iter().filter(|p| !p.to_string_lossy().ends_with(".done.txt")).collect();
+    let report = open.pop()?;
+    // Only the newest crash is offered; older ones would otherwise pop up one by one
+    // on later starts after this one is dismissed.
+    for older in &open {
+        mark_done(older);
+    }
     Some(Notice { report })
 }
 
@@ -223,6 +229,21 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::scrub;
+
+    #[test]
+    fn only_the_newest_crash_is_offered() {
+        let dir = std::env::temp_dir().join(format!("flint-crash-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("crashes")).unwrap();
+        for n in ["crash-1000.txt", "crash-2000.txt", "crash-3000.txt"] {
+            std::fs::write(dir.join("crashes").join(n), "x").unwrap();
+        }
+        let notice = super::pending(&dir).unwrap();
+        assert!(notice.report.ends_with("crash-3000.txt"));
+        assert!(dir.join("crashes").join("crash-1000.done.txt").exists());
+        assert!(dir.join("crashes").join("crash-2000.done.txt").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn crash_reports_hide_addresses_and_username() {
