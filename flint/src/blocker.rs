@@ -456,7 +456,8 @@ impl App {
         // "Optimal" (2) is uBlock Origin Lite's default; 0 turns filtering off.
         let level = if on { 2 } else { MODE_OFF };
         let req = serde_json::json!({ "what": "setFilteringMode", "hostname": site, "level": level }).to_string();
-        log!("blocker: set {site} -> level {level}");
+        // No site name in the log: it would record where the user browses.
+        log!("blocker: set a site to level {level}");
         self.bridge_call(req, move |app, v| {
             log!("blocker: set reply {v:?}");
             // Only record what the blocker confirmed: if it didn't answer, nothing changed.
