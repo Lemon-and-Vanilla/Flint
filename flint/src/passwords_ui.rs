@@ -317,7 +317,12 @@ impl App {
                 Some(json!({ "ok": ok }))
             }
             "add" => {
-                let origin = origin_of(&crate::util::input_to_url(&s("url")));
+                // Only a website address: anything else would become a search-engine
+                // link, saving the password for the search engine instead.
+                let raw = s("url");
+                let raw = raw.trim();
+                let is_address = raw.contains("://") || crate::util::looks_like_url(raw);
+                let origin = if is_address { origin_of(&crate::util::input_to_url(raw)) } else { None };
                 let pass = s("password");
                 let ok = match origin {
                     Some(o) if !pass.is_empty() => {
