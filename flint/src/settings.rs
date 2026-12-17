@@ -52,6 +52,9 @@ pub struct Settings {
     /// don't save over it this time.
     #[serde(skip)]
     frozen: bool,
+    /// No settings file existed at start: Flint's very first run on this profile.
+    #[serde(skip)]
+    pub first_run: bool,
 }
 
 impl Default for Settings {
@@ -75,6 +78,7 @@ impl Default for Settings {
             hidden_buttons: Vec::new(),
             path: PathBuf::new(),
             frozen: false,
+            first_run: false,
         }
     }
 }
@@ -122,6 +126,7 @@ impl Settings {
             _ => Settings::default(),
         };
         s.frozen = read.is_err();
+        s.first_run = matches!(read, Ok(None));
         s.path = path;
         s.apply();
         s

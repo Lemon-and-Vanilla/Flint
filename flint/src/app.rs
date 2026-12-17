@@ -437,6 +437,10 @@ impl App {
                     }
                 }
             }
+            // The very first start (no settings, no session): the welcome page.
+            None if urls.is_empty() && self.settings.first_run => {
+                self.open_new_window(vec!["flint://welcome".into()]);
+            }
             None => self.open_new_window(urls),
         }
     }

@@ -50,6 +50,7 @@ pub fn title_of(url: &str) -> Option<&'static str> {
         "bookmarks" => "Bookmarks",
         "passwords" => "Passwords",
         "extensions" => "Extensions",
+        "welcome" => "Welcome to Flint",
         _ => return None,
     })
 }
@@ -61,6 +62,7 @@ fn page_html(name: &str) -> Option<&'static str> {
         "bookmarks" => include_str!("../pages/bookmarks.html"),
         "passwords" => include_str!("../pages/passwords.html"),
         "extensions" => include_str!("../pages/extensions.html"),
+        "welcome" => include_str!("../pages/welcome.html"),
         _ => return None,
     })
 }
@@ -154,6 +156,10 @@ impl App {
             let args = msg.get("args").cloned().unwrap_or(Value::Null);
             let reply = match page.as_str() {
                 "settings" => self.settings_page(tab_id, &cmd, &args, id.clone()),
+                // The welcome page uses the settings page's quick commands only.
+                "welcome" if matches!(cmd.as_str(), "get" | "set" | "import" | "make_default") => {
+                    self.settings_page(tab_id, &cmd, &args, id.clone())
+                }
                 "history" => self.history_page(&cmd, &args),
                 "bookmarks" => self.bookmarks_page(tab_id, &cmd, &args),
                 "passwords" => self.passwords_page(tab_id, &cmd, &args, id.clone()),

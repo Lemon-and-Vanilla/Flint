@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Welcome to Flint</title><!--COMMON-->
+<style>
+  .hero { margin: 28px 0 8px; }
+  .hero h1 { font-size: 30px; margin: 0 0 6px; }
+  .hero p { color: var(--dim); margin: 0; font-size: 15px; }
+  .row select { min-width: 180px; }
+  .seg { display: inline-flex; border: 1px solid var(--field-line); border-radius: 6px; overflow: hidden; flex: none; }
+  .seg button { border: 0; border-radius: 0; border-left: 1px solid var(--field-line); min-height: 30px; padding: 4px 14px; background: transparent; }
+  .seg button:first-child { border-left: 0; }
+  .seg button.on { background: var(--accent); color: var(--accent-text); }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; align-items: center; padding: 14px 16px; }
+  kbd { font-family: inherit; font-size: 12px; line-height: 1; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 4px 7px; white-space: nowrap; justify-self: start; }
+  .start { margin: 22px 0 40px; display: flex; justify-content: flex-end; }
+  .start button { font-size: 15px; padding: 8px 22px; }
+</style>
+</head><body>
+<main>
+<div class="hero">
+  <h1>Welcome to Flint</h1>
+  <p>A fast, private browser. Ads and trackers are blocked from the start. A few things to set up, all optional:</p>
+</div>
+
+<h2>Bring your stuff over</h2>
+<div class="card">
+  <div class="row"><div class="grow">Bookmarks and history<div class="sub">From Opera GX, Chrome or Edge.</div></div><button id="import">Import…</button></div>
+  <div class="row"><div class="grow">Saved passwords<div class="sub">Export them from your old browser as a file, then import that file on the Passwords page.</div></div><button id="passwords">Open Passwords</button></div>
+</div>
+
+<h2>Make it yours</h2>
+<div class="card">
+  <div class="row"><label for="engine">Search with</label><select id="engine"></select></div>
+  <div class="row"><div class="grow">Look</div>
+    <div class="seg" id="theme_mode"><button data-v="system">Like Windows</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+  <div class="row"><div class="grow">Tabs</div>
+    <div class="seg" id="tab_layout"><button data-v="top">Along the top</button><button data-v="vertical">Down the side</button></div></div>
+  <div class="row"><div class="grow">Open links with Flint<div class="sub" id="default_sub"></div></div><button id="make_default">Make default</button></div>
+</div>
+
+<h2>Handy shortcuts</h2>
+<div class="card keys">
+  <kbd>Ctrl+K</kbd><span>Find any command or setting</span>
+  <kbd>Ctrl+T</kbd><span>New tab</span>
+  <kbd>Ctrl+Shift+T</kbd><span>Reopen the tab or window you just closed</span>
+  <kbd>Ctrl+Shift+N</kbd><span>Private window: nothing you do there is saved</span>
+  <kbd>Ctrl+D</kbd><span>Bookmark this page</span>
+  <kbd>Ctrl+Shift+,</kbd><span>Switch between top and side tabs</span>
+</div>
+<p class="dim">The shield button next to the address bar turns ad blocking off for a site that doesn't work right. Everything here is also in Settings.</p>
+
+<div class="start"><button class="primary" id="go">Start browsing</button></div>
+</main>
+<script>
+const set = async (key, value) => {
+  const r = await flint.call('set', { key, value });
+  if (r && r.ok) { toast('Saved'); show(r.settings); }
+};
+const show = (s) => {
+  const engine = $('#engine');
+  if (!engine.options.length) engine.replaceChildren(...s.engines.map((e) => el('option', { value: e.id, text: e.name })));
+  engine.value = s.search_engine;
+  for (const k of ['theme_mode', 'tab_layout'])
+    for (const b of $('#' + k).children) b.classList.toggle('on', b.dataset.v === s[k]);
+  $('#make_default').hidden = s.is_default || !s.installed;
+  $('#default_sub').textContent = s.is_default ? 'Flint is your default browser.'
+    : s.installed ? 'Opens Windows Settings: choose “Set default” on Flint’s page.'
+    : 'Available in the installed copy of Flint.';
+};
+(async () => { const s = await flint.call('get'); if (s) show(s); })();
+for (const k of ['theme_mode', 'tab_layout'])
+  for (const b of $('#' + k).children) b.onclick = () => set(k, b.dataset.v);
+$('#engine').onchange = (e) => set('search_engine', e.target.value);
+$('#import').onclick = () => flint.call('import');
+$('#make_default').onclick = () => flint.call('make_default');
+$('#passwords').onclick = () => { location.href = 'flint://passwords'; };
+$('#go').onclick = () => { location.href = 'about:blank'; };
+</script>
+</body></html>
