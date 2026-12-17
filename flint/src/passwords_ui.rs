@@ -79,9 +79,8 @@ impl App {
                 }
             }
             Some("submit") => {
-                if private {
-                    return;
-                }
+                // Private windows save nothing on their own, but they do ask: the Save
+                // bar appears and only a click on Save keeps the password.
                 let s = |k: &str| msg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
                 let (mut username, password, new_password) = (s("username"), s("password"), s("newPassword"));
                 // A password change form: current, new, confirm -> keep the new one.
@@ -98,15 +97,19 @@ impl App {
                     }
                 }
                 let generated = tab.pw_generated.as_deref() == Some(password.as_str());
-                if generated {
+                if generated && !private {
                     // A password Flint made up: save it without asking, even with saving
                     // offers off or "never" chosen for this site, or it would be lost.
                     self.vault().save_login(&origin, username.trim(), &password);
                     self.windows[wi].tabs[ti].pw_generated = None;
                     return;
                 }
-                if !self.settings.offer_save_passwords || self.vault().is_never(&origin) {
+                // (A suggested password in a private window is always offered, so it isn't lost.)
+                if !generated && (!self.settings.offer_save_passwords || self.vault().is_never(&origin)) {
                     return;
+                }
+                if generated {
+                    self.windows[wi].tabs[ti].pw_generated = None;
                 }
                 let check = self.vault().check(&origin, username.trim(), &password);
                 if check == Saved::Unchanged {
