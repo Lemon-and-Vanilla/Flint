@@ -1,7 +1,10 @@
 //! What the Settings, History and Bookmarks pages can ask Flint to do.
 
 use serde_json::{Value, json};
-use webview2_com::{ClearBrowsingDataCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{
+    ClearBrowsingDataCompletedHandler, GetNonDefaultPermissionSettingsCompletedHandler, Microsoft::Web::WebView2::Win32::*,
+    SetPermissionStateCompletedHandler,
+};
 use windows::{
     Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos},
     core::Interface,
@@ -14,6 +17,22 @@ use crate::{
     theme::{PRESETS, Theme},
     util::now_secs,
 };
+
+/// Names for the permission kinds the Settings page lists.
+const PERMISSION_NAMES: &[(COREWEBVIEW2_PERMISSION_KIND, &str)] = &[
+    (COREWEBVIEW2_PERMISSION_KIND_CAMERA, "Camera"),
+    (COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, "Microphone"),
+    (COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, "Location"),
+    (COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, "Notifications"),
+    (COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS, "Motion sensors"),
+    (COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, "Read the clipboard"),
+    (COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS, "Several downloads at once"),
+    (COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE, "Files and folders"),
+    (COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY, "Play sound automatically"),
+    (COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS, "Fonts on this PC"),
+    (COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES, "MIDI devices"),
+    (COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT, "Window placement"),
+];
 
 fn parent_of(v: &Value) -> Option<Parent> {
     match v {
@@ -147,8 +166,80 @@ impl App {
         true
     }
 
+    /// The engine profile behind the page in tab `tab_id` (for site data and permissions).
+    fn page_profile(&mut self, tab_id: u64) -> Option<ICoreWebView2Profile> {
+        let view = self.tab_mut(tab_id).and_then(|t| t.view.as_ref())?;
+        unsafe { view.webview.cast::<ICoreWebView2_13>().ok()?.Profile().ok() }
+    }
+
     pub fn settings_page(&mut self, tab_id: u64, cmd: &str, args: &Value, id: Value) -> Option<Value> {
         match cmd {
+            // Site permissions remembered by the engine (camera, location...): answered
+            // when the engine has listed them.
+            "permissions" => {
+                let profile = self.page_profile(tab_id).and_then(|p| p.cast::<ICoreWebView2Profile4>().ok());
+                let Some(profile) = profile else { return Some(json!({ "ok": false, "list": [] })) };
+                let handler = GetNonDefaultPermissionSettingsCompletedHandler::create(Box::new(move |r, view| {
+                    let mut list = Vec::new();
+                    if let (Ok(()), Some(view)) = (r, view) {
+                        let mut count = 0u32;
+                        unsafe {
+                            let _ = view.Count(&mut count);
+                        }
+                        for i in 0..count {
+                            let Ok(s) = (unsafe { view.GetValueAtIndex(i) }) else { continue };
+                            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                            let mut state = COREWEBVIEW2_PERMISSION_STATE::default();
+                            unsafe {
+                                let _ = s.PermissionKind(&mut kind);
+                                let _ = s.PermissionState(&mut state);
+                            }
+                            let origin = crate::tab::read_string(|p| unsafe { s.PermissionOrigin(p) });
+                            let Some(&(_, name)) = PERMISSION_NAMES.iter().find(|(k, _)| *k == kind) else { continue };
+                            let state = match state {
+                                COREWEBVIEW2_PERMISSION_STATE_ALLOW => "Allowed",
+                                COREWEBVIEW2_PERMISSION_STATE_DENY => "Blocked",
+                                _ => continue,
+                            };
+                            list.push(json!({ "origin": origin, "kind": kind.0, "name": name, "state": state }));
+                        }
+                    }
+                    let id = id.clone();
+                    crate::app::dispatch(move |app| app.reply_page(tab_id, "settings", id, json!({ "ok": true, "list": list })));
+                    Ok(())
+                }));
+                match unsafe { profile.GetNonDefaultPermissionSettings(&handler) } {
+                    Ok(()) => None,
+                    Err(_) => Some(json!({ "ok": false, "list": [] })),
+                }
+            }
+            "permission_reset" => {
+                let origin = str_arg(args, "origin").to_string();
+                let kind = COREWEBVIEW2_PERMISSION_KIND(args.get("kind").and_then(Value::as_i64).unwrap_or(-1) as i32);
+                if !PERMISSION_NAMES.iter().any(|(k, _)| *k == kind) || origin.is_empty() {
+                    return Some(json!({ "ok": false }));
+                }
+                let profile = self.page_profile(tab_id).and_then(|p| p.cast::<ICoreWebView2Profile4>().ok());
+                let Some(profile) = profile else { return Some(json!({ "ok": false })) };
+                let handler = SetPermissionStateCompletedHandler::create(Box::new(move |r| {
+                    let ok = r.is_ok();
+                    let id = id.clone();
+                    crate::app::dispatch(move |app| app.reply_page(tab_id, "settings", id, json!({ "ok": ok })));
+                    Ok(())
+                }));
+                let r = unsafe {
+                    profile.SetPermissionState(
+                        kind,
+                        &windows::core::HSTRING::from(origin.as_str()),
+                        COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+                        &handler,
+                    )
+                };
+                match r {
+                    Ok(()) => None,
+                    Err(_) => Some(json!({ "ok": false })),
+                }
+            }
             "get" => Some(self.settings_json()),
             "set" => {
                 let ok = self.set_setting(str_arg(args, "key"), args.get("value").unwrap_or(&Value::Null));

@@ -73,6 +73,9 @@
   <div class="row"><label for="popups_need_click">Block pop-ups you didn’t click for<div class="sub">Links and buttons you click still open new tabs. When a site tries to open one on its own, a bar lets you open it anyway.</div></label><input type="checkbox" class="switch" id="popups_need_click"></div>
 </div>
 
+<h2>Site permissions</h2>
+<div class="card" id="perms"></div>
+
 <h2>Tab sleeping</h2>
 <div class="card">
   <div class="row"><label for="suspend_minutes">Freeze background tabs after<div class="sub">A frozen tab keeps its place but stops using the processor.</div></label>
@@ -233,5 +236,31 @@ $('#clearDialog').addEventListener('close', async () => {
 });
 flint.onEvent(load);
 load();
+// Sites you've allowed or blocked (camera, location, notifications...), with Reset.
+const loadPerms = async () => {
+  const r = await flint.call('permissions');
+  const card = $('#perms');
+  card.replaceChildren();
+  const list = (r && r.list) || [];
+  if (!list.length) {
+    card.append(el('div', { class: 'row' }, el('div', { class: 'grow dim', text: 'No site has been allowed or blocked anything. When a site asks for your camera, location or notifications, your answer shows up here.' })));
+    return;
+  }
+  const bySite = new Map();
+  for (const p of list) bySite.set(p.origin, [...(bySite.get(p.origin) || []), p]);
+  for (const [origin, perms] of [...bySite].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const site = origin.replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const reset = async () => {
+      let ok = true;
+      for (const p of perms) { const x = await flint.call('permission_reset', { origin, kind: p.kind }); ok = ok && x && x.ok; }
+      toast(ok ? site + ' will ask again next time' : 'Couldn\u2019t reset ' + site);
+      loadPerms();
+    };
+    card.append(el('div', { class: 'row' },
+      el('div', { class: 'grow' }, site, el('div', { class: 'sub', text: perms.map((p) => p.name + ': ' + p.state).join(' \u00b7 ') })),
+      el('button', { text: 'Reset', title: 'Forget these answers; the site asks again', onclick: reset })));
+  }
+};
+loadPerms();
 </script>
 </body></html>

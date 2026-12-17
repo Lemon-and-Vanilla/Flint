@@ -215,7 +215,7 @@ fn set_background(controller: &ICoreWebView2Controller, theme: &Theme) {
     }
 }
 
-fn read_string(f: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>) -> String {
+pub fn read_string(f: impl FnOnce(&mut PWSTR) -> windows::core::Result<()>) -> String {
     let mut p = PWSTR::null();
     if f(&mut p).is_ok() { take_pwstr(p) } else { String::new() }
 }
