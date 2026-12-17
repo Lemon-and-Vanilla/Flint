@@ -215,7 +215,6 @@ pub fn strip_scheme(url: &str) -> &str {
     s.strip_prefix("www.").unwrap_or(s)
 }
 
-/// Host of an http(s) URL, without "www.".
 /// Which saved site icon a page uses: its host, plus the port when the address names
 /// one, since different ports on one machine are usually different apps
 /// ("homeserver:2283" and "homeserver:8080").
@@ -232,6 +231,7 @@ pub fn icon_key(url: &str) -> Option<String> {
     })
 }
 
+/// Host of an http(s) URL, without "www.".
 pub fn host_of(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     if scheme != "http" && scheme != "https" {
@@ -264,7 +264,6 @@ pub fn hash_str(s: &str) -> u64 {
     h
 }
 
-/// Writes a file via a temporary file and a rename, so a crash never leaves it half written.
 /// Reads a file Flint saved earlier: Ok(None) if there is none yet. A file that exists
 /// but can't be read right now (locked by antivirus or a sync app, say) is tried again
 /// for a second, then reported as an error, so callers never mistake it for "empty"
@@ -284,6 +283,7 @@ pub fn read_saved(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// Writes a file via a temporary file and a rename, so a crash never leaves it half written.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> bool {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");

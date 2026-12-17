@@ -355,7 +355,7 @@ impl App {
     /// Recovers a tab that stopped reacting, even to Reload.
     pub fn restart_tab(&mut self, wi: usize, ti: usize) {
         let Some(tab) = self.windows[wi].tabs.get_mut(ti) else { return };
-        log!("restarting tab {} ({})", tab.id, tab.url);
+        log!("restarting tab {}", tab.id);
         tab.close_view();
         tab.restart_declined = None;
         if self.windows[wi].active == ti {
@@ -412,8 +412,8 @@ impl App {
         let mut tab = w.tabs.remove(ti);
         tab.pinned = !tab.pinned;
         let pinned_count = w.tabs.iter().filter(|t| t.pinned).count();
-        let at = if tab.pinned { pinned_count } else { pinned_count };
-        w.tabs.insert(at, tab);
+        // Pinning puts the tab last among the pinned; unpinning, first among the rest.
+        w.tabs.insert(pinned_count, tab);
         if let Some(id) = active_id {
             w.active = w.tabs.iter().position(|t| t.id == id).unwrap_or(0);
         }
@@ -586,7 +586,7 @@ impl App {
         if let Some(url) = tab.pending_nav.take() {
             let r = unsafe { view.webview.Navigate(&HSTRING::from(url.as_str())) };
             if let Err(e) = r {
-                log!("navigate failed ({url}): {e}");
+                log!("navigate failed: {e}");
             }
         }
     }
@@ -822,7 +822,12 @@ impl App {
         let Some(view) = &tab.view else { return };
         let title = read_string(|p| unsafe { view.webview.DocumentTitle(p) });
         // Pages without a <title> report their URL; show that as no title.
-        tab.title = if title == tab.url || title.starts_with("about:") { String::new() } else { title };
+        let title = if title == tab.url || title.starts_with("about:") { String::new() } else { title };
+        if title == tab.title {
+            // Nothing changed: skip the history write, the redraw and the session save.
+            return;
+        }
+        tab.title = title;
         let (url, title) = (tab.url.clone(), tab.title.clone());
         if is_web_url(&url) && !title.is_empty() && !self.windows[wi].private {
             if let Some(h) = self.history() {

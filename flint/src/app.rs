@@ -578,10 +578,8 @@ impl App {
 
     pub fn quit(&mut self) {
         self.save_session_now();
-        while let Some(w) = self.windows.last() {
-            let hwnd = w.hwnd;
+        while !self.windows.is_empty() {
             let wi = self.windows.len() - 1;
-            let _ = hwnd;
             let mut w = self.windows.remove(wi);
             self.blocker.release_bridge_for(w.hwnd);
             for tab in &mut w.tabs {
@@ -680,7 +678,7 @@ impl App {
                 let Some(since) = tab.hidden_since else { continue };
                 let idle = now.duration_since(since).as_secs();
                 if idle >= discard_after && !tab.pinned {
-                    log!("sleep: unloading tab {} ({})", tab.id, tab.url);
+                    log!("sleep: unloading tab {}", tab.id);
                     tab.close_view();
                     changed = true;
                 } else if idle >= suspend_after && !tab.suspended {
