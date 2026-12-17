@@ -233,7 +233,8 @@ impl App {
                 let before = args.get("before").and_then(Value::as_i64).unwrap_or(i64::MAX);
                 let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200).min(1000) as usize;
                 let q = str_arg(args, "q").to_string();
-                let rows = self.history().map(|h| h.list(&q, before, limit)).unwrap_or_default();
+                let after = args.get("after_url").and_then(Value::as_str);
+                let rows = self.history().map(|h| h.list(&q, before, after, limit)).unwrap_or_default();
                 Some(json!({
                     "rows": rows.iter().map(|(u, t, v)| json!({"url": u, "title": t, "t": v})).collect::<Vec<_>>()
                 }))

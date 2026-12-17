@@ -89,16 +89,20 @@ impl History {
 
     /// Pages for the History page: newest first, visited before `before` (seconds), optionally
     /// matching `query`. Returns (url, title, last visit).
-    pub fn list(&self, query: &str, before: i64, limit: usize) -> Vec<(String, String, i64)> {
+    /// One page of history, newest first, starting after the row (`before`, `after_url`)
+    /// the previous page ended on. Visit times are whole seconds, so several rows can
+    /// share one: the address breaks the tie and none is skipped between pages.
+    pub fn list(&self, query: &str, before: i64, after_url: Option<&str>, limit: usize) -> Vec<(String, String, i64)> {
         let like = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         let Ok(mut stmt) = self.db.prepare_cached(
             "SELECT url, title, last_visit FROM urls
-             WHERE last_visit < ?1 AND (?2 = '%%' OR url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\')
-             ORDER BY last_visit DESC LIMIT ?3",
+             WHERE (last_visit < ?1 OR (last_visit = ?1 AND ?4 IS NOT NULL AND url < ?4))
+               AND (?2 = '%%' OR url LIKE ?2 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\')
+             ORDER BY last_visit DESC, url DESC LIMIT ?3",
         ) else {
             return Vec::new();
         };
-        stmt.query_map(params![before, like, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        stmt.query_map(params![before, like, limit as i64, after_url], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map(|rows| rows.flatten().collect())
             .unwrap_or_default()
     }
@@ -195,6 +199,29 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let h = History::open(&dir.join("history.db")).unwrap();
         (dir, h)
+    }
+
+    #[test]
+    fn paging_skips_nothing_when_visits_share_a_second() {
+        let (dir, h) = temp_db("paging");
+        for i in 0..5 {
+            h.record_visit(&format!("https://site{i}.example/"), "", false);
+        }
+        h.db.execute("UPDATE urls SET last_visit = 1000", []).unwrap();
+        let mut seen = Vec::new();
+        let (mut before, mut after) = (i64::MAX, None::<String>);
+        loop {
+            let page = h.list("", before, after.as_deref(), 2);
+            if page.is_empty() {
+                break;
+            }
+            let last = page.last().unwrap().clone();
+            seen.extend(page.into_iter().map(|r| r.0));
+            (before, after) = (last.2, Some(last.0));
+        }
+        assert_eq!(seen.len(), 5, "every page shown once: {seen:?}");
+        drop(h);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

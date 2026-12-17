@@ -25,7 +25,7 @@
 <script>
 $('#nav').append(pagesNav('history'));
 const PAGE = 150;
-let rows = [], oldest = null, query = '', selected = new Set(), seq = 0;
+let rows = [], oldest = null, oldestUrl = null, query = '', selected = new Set(), seq = 0;
 const timeOf = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const render = () => {
   const list = $('#list');
@@ -62,10 +62,12 @@ const updateSel = () => {
 };
 const fetchPage = async (reset) => {
   const my = ++seq;
-  const r = await flint.call('list', { q: query, before: reset || oldest === null ? 9007199254740991 : oldest, limit: PAGE });
+  const first = reset || oldest === null;
+  const r = await flint.call('list', { q: query, before: first ? 9007199254740991 : oldest, after_url: first ? null : oldestUrl, limit: PAGE });
   if (my !== seq || !r) return;
   rows = reset ? r.rows : rows.concat(r.rows);
   oldest = rows.length ? rows[rows.length - 1].t : null;
+  oldestUrl = rows.length ? rows[rows.length - 1].url : null;
   $('#more').hidden = r.rows.length < PAGE;
   $('#count').textContent = query ? rows.length + (r.rows.length < PAGE ? '' : '+') + ' results' : '';
   render();
@@ -79,7 +81,12 @@ const remove = async (urls) => {
   toast(urls.length === 1 ? 'Removed from history' : urls.length + ' pages removed');
 };
 let timer = 0;
-$('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { query = e.target.value.trim(); fetchPage(true); }, 120); };
+$('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => {
+  query = e.target.value.trim();
+  // A new search hides the ticked rows: don't leave them to be deleted unseen.
+  selected.clear(); updateSel();
+  fetchPage(true);
+}, 120); };
 $('#more').onclick = () => fetchPage(false);
 $('#delSel').onclick = () => remove([...selected]);
 $('#clearAll').onclick = async () => {
