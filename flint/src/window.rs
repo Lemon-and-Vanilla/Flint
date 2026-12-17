@@ -84,6 +84,13 @@ pub const SIDEBAR_COLLAPSED_W: f32 = 52.0;
 /// of the top row free for dragging the window.
 const OMNIBOX_MAX_W: f32 = 1000.0;
 
+thread_local! {
+    /// Each window's address bar colours: (background brush, text, background), by
+    /// window handle. Kept outside the app state so painting never has to wait for it.
+    static EDIT_COLORS: std::cell::RefCell<std::collections::HashMap<isize, (HBRUSH, u32, u32)>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
 /// Which optional toolbar buttons are shown.
 #[derive(Clone, Copy)]
 pub struct Buttons {
@@ -807,6 +814,7 @@ impl BrowserWindow {
     }
 
     pub fn destroy(&mut self) {
+        EDIT_COLORS.with(|m| m.borrow_mut().remove(&(self.hwnd.0 as isize)));
         unsafe {
             let _ = DestroyWindow(self.hwnd);
             if !self.edit_brush.is_invalid() {
@@ -831,6 +839,10 @@ impl BrowserWindow {
                 let _ = DeleteObject(self.edit_brush.into());
             }
             self.edit_brush = CreateSolidBrush(COLORREF(theme.omnibox.colorref()));
+            EDIT_COLORS.with(|m| {
+                m.borrow_mut()
+                    .insert(self.hwnd.0 as isize, (self.edit_brush, theme.text.colorref(), theme.omnibox.colorref()))
+            });
             let _ = InvalidateRect(Some(self.edit), None, true);
         }
     }
@@ -2061,15 +2073,15 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 LRESULT(0)
             }
             WM_CTLCOLOREDIT => {
+                // Asked in the middle of Flint's own work too (the address bar's text
+                // changing while it fills in a suggestion), when the app state is busy:
+                // read the colours from EDIT_COLORS, or the box flashes Windows' white.
                 let hdc = HDC(wp.0 as *mut _);
-                let brush = with_app(|app| {
-                    app.window_index(hwnd).map(|wi| {
-                        let _ = SetTextColor(hdc, COLORREF(app.theme.text.colorref()));
-                        let _ = SetBkColor(hdc, COLORREF(app.theme.omnibox.colorref()));
-                        app.windows[wi].edit_brush
-                    })
-                })
-                .flatten();
+                let brush = EDIT_COLORS.with(|m| m.borrow().get(&(hwnd.0 as isize)).copied()).map(|(brush, text, bk)| {
+                    let _ = SetTextColor(hdc, COLORREF(text));
+                    let _ = SetBkColor(hdc, COLORREF(bk));
+                    brush
+                });
                 match brush {
                     Some(b) => LRESULT(b.0 as isize),
                     None => DefWindowProcW(hwnd, msg, wp, lp),
