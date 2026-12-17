@@ -177,6 +177,13 @@ impl App {
                     _ => 0,
                 };
                 let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+                // Find the engine first, so a failure doesn't leave the job half done.
+                let profile = self.tab_mut(tab_id).and_then(|t| t.view.as_ref()).and_then(|v| unsafe {
+                    v.webview.cast::<ICoreWebView2_13>().ok()?.Profile().ok()?.cast::<ICoreWebView2Profile2>().ok()
+                });
+                if profile.is_none() && (flag("cookies") || flag("cache")) {
+                    return Some(json!({ "ok": false, "error": "The browser engine isn't ready. Try again in a moment." }));
+                }
                 if flag("history") {
                     if let Some(h) = self.history() {
                         h.clear_since(since);
@@ -196,13 +203,7 @@ impl App {
                     return Some(json!({ "ok": true }));
                 }
                 // Clearing site data is asynchronous: answer when the engine is done.
-                let profile = self.tab_mut(tab_id).and_then(|t| t.view.as_ref()).and_then(|v| unsafe {
-                    v.webview.cast::<ICoreWebView2_13>().ok()?.Profile().ok()?.cast::<ICoreWebView2Profile2>().ok()
-                });
-                // Without an answer the page would say "Clearing…" forever.
-                let Some(profile) = profile else {
-                    return Some(json!({ "ok": false, "error": "The browser engine isn't ready. Try again in a moment." }));
-                };
+                let Some(profile) = profile else { return Some(json!({ "ok": false })) };
                 let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
                     let ok = r.is_ok();
                     let id = id.clone();
