@@ -9,7 +9,10 @@ use windows::{
         Foundation::{HANDLE, HWND},
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData},
+            DataExchange::{
+                CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard, RegisterClipboardFormatW,
+                SetClipboardData,
+            },
             Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
             Ole::CF_UNICODETEXT,
         },
@@ -302,7 +305,13 @@ impl App {
                 self.with_hello(hwnd, reason, move |app, ok| {
                     let password = ok.then(|| app.vault().get(login_id).map(|l| l.password.clone())).flatten();
                     let data = match (password, copy) {
-                        (Some(p), true) => json!({ "ok": set_clipboard(hwnd, &p) }),
+                        (Some(p), true) => {
+                            let ok = set_clipboard(hwnd, &p);
+                            if ok {
+                                clear_clipboard_later();
+                            }
+                            json!({ "ok": ok })
+                        }
                         (Some(p), false) => json!({ "ok": true, "password": p }),
                         (None, _) => json!({ "ok": false }),
                     };
@@ -393,6 +402,21 @@ pub fn copy_text(hwnd: HWND, text: &str) -> bool {
         let _ = CloseClipboard();
         ok
     }
+}
+
+/// Empties the clipboard in a minute, if it still holds what was just put there (a
+/// copied password shouldn't sit there, but something copied since is left alone).
+fn clear_clipboard_later() {
+    let copied = unsafe { GetClipboardSequenceNumber() };
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        unsafe {
+            if GetClipboardSequenceNumber() == copied && OpenClipboard(None).is_ok() {
+                let _ = EmptyClipboard();
+                let _ = CloseClipboard();
+            }
+        }
+    });
 }
 
 /// Puts text on the clipboard, kept out of Windows' clipboard history and cloud sync.
