@@ -220,6 +220,9 @@ impl Vault {
 
     /// Imports a passwords CSV exported from Chrome, Edge, Opera, Brave, Firefox or
     /// Bitwarden (columns: url, username, password; names vary). Returns (added, updated, skipped).
+    /// Imports logins from a browser's CSV export. A login already saved keeps its
+    /// password (the owner's choice: the saved one always wins, since an old export
+    /// may hold a password changed since). Returns (added, kept, skipped).
     pub fn import_csv(&mut self, text: &str) -> Result<(usize, usize, usize), String> {
         let rows = parse_csv(text);
         let header: Vec<String> = rows.first().ok_or("the file is empty")?.iter().map(|h| h.trim().to_lowercase()).collect();
@@ -227,7 +230,7 @@ impl Vault {
         let url_c = col(&["url", "origin", "login_uri", "website", "web site", "origin_url"]).ok_or("no URL column found")?;
         let user_c = col(&["username", "login_username", "user", "login", "email"]).ok_or("no username column found")?;
         let pass_c = col(&["password", "login_password"]).ok_or("no password column found")?;
-        let (mut added, mut updated, mut skipped) = (0, 0, 0);
+        let (mut added, mut kept, mut skipped) = (0, 0, 0);
         let unreadable = self.unreadable;
         self.unreadable = true; // batch: save once at the end
         for row in rows.iter().skip(1) {
@@ -241,15 +244,18 @@ impl Vault {
                 skipped += 1;
                 continue;
             }
-            match self.save_login(&origin, user, pass) {
-                Saved::New => added += 1,
-                Saved::Updated => updated += 1,
+            match self.check(&origin, user, pass) {
+                Saved::New => {
+                    self.save_login(&origin, user, pass);
+                    added += 1;
+                }
+                Saved::Updated => kept += 1,
                 Saved::Unchanged => skipped += 1,
             }
         }
         self.unreadable = unreadable;
         self.save();
-        Ok((added, updated, skipped))
+        Ok((added, kept, skipped))
     }
 }
 
@@ -374,6 +380,10 @@ mod tests {
         assert_eq!(v.check("https://www.example.com", "me", "pw2"), Saved::Updated);
         let csv = "name,url,username,password,note\r\nGitHub,https://github.com/login,octo,\"p,w\"\"x\",\r\nbad,chrome://x,a,b,\r\n";
         assert_eq!(v.import_csv(csv).unwrap(), (1, 0, 1));
+        // A file with a different password for a saved login: the saved one wins.
+        let old = "url,username,password\r\nhttps://example.com,me,old\r\n";
+        assert_eq!(v.import_csv(old).unwrap(), (0, 1, 0));
+        assert_eq!(v.for_origin("https://example.com")[0].password, "pw1");
         // The file on disk is encrypted, and reloads.
         let raw = std::fs::read(dir.join("passwords.dat")).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("octo"));

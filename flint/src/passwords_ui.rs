@@ -350,7 +350,7 @@ impl App {
                             Some(p) => match std::fs::read_to_string(&p) {
                                 Err(e) => json!({ "ok": false, "error": e.to_string() }),
                                 Ok(text) => match app.vault().import_csv(&text) {
-                                    Ok((a, u, sk)) => json!({ "ok": true, "added": a, "updated": u, "skipped": sk, "file": p }),
+                                    Ok((a, u, sk)) => json!({ "ok": true, "added": a, "kept": u, "skipped": sk, "file": p }),
                                     Err(e) => json!({ "ok": false, "error": e }),
                                 },
                             },
