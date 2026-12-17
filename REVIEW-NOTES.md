@@ -72,3 +72,71 @@ was never touched.
 - Flint's own pages (Settings, History and so on) only respond to themselves.
   Websites can't send them commands.
 - Updates only accept secure downloads and check a fingerprint before installing.
+
+# Speed pass (Dec 16, 2026)
+
+A 30-minute test run of the optimize skill, on branch `optimize/2026-12-16-2348`
+(not merged into main). The PC was quiet (3 to 9% CPU) throughout. Test windows
+opened on the second screen. Numbers are medians; details are in `bench/results.md`.
+
+## Before and after
+
+| What | Before | After |
+| --- | --- | --- |
+| Window on screen | 39 ms | 34 ms (same; within noise) |
+| First page view ready | 248 ms | 250 ms |
+| Page loaded (example.com) | 299 ms | 303 ms |
+| One key typed in the address bar, 100,000-page history | 42 ms | 20 ms |
+| Flint's own CPU while idle | not measured | 0 (none measurable over 30 s) |
+| Flint's own memory, one page | not measured | 36 MB |
+| Program size | 3.03 MB | 3.03 MB |
+
+Start-up was already as fast as Flint can make it, and this pass didn't aim to change
+it. About 225 ms of the 300 ms page load is the Edge engine building the page view,
+which Flint can't speed up. Restoring 40 sleeping tabs adds nothing to start-up.
+
+## What changed
+
+1. **Web addresses no longer go into Flint's log.** Three log lines wrote the page's
+   address to the plain-text `flint.log`, private windows included. *(Privacy fix
+   found during the review.)*
+2. **A page that repeats its title costs nothing.** Every title event wrote to
+   history, redrew the tab strip and rewrote the session file within 1.5 s, even
+   when the title hadn't changed. Checked in a test copy that titles still update.
+3. **The address bar searches your history once per key, not twice.** With a big
+   history (100,000 pages, like a large Chrome import), each key you type went from
+   42 ms to 20 ms. Your history has 58 pages today, so you won't notice yet.
+4. **Tidy-ups:** leftover code with no effect and two misplaced comments.
+
+## Bigger moves, your call
+
+| # | Idea | What it would buy | Cost |
+| --- | --- | --- | --- |
+| 1 | Make the history search itself faster on big histories | Even at 20 ms per key, a 100,000-page history is the slowest thing about typing. A search index on addresses would cut it to about 1 ms. | Medium |
+| 2 | Let the password-fill script stop watching a page once it has settled | On pages with no login form, the script keeps watching every change to the page for as long as it's open. On busy sites (YouTube, chat apps) that's steady small work. | Small; needs a login test |
+| 3 | Resize only the visible tab's page when the window changes size | Every awake tab is resized on each step of a window resize, not just the one on screen. With many awake tabs, resizing gets slower. | Small to medium |
+| 4 | Stop the ad blocker's helper page from staying awake | After you use the shield menu once, its hidden helper page is asked about every new site, so it never goes back to sleep. | Small |
+| 5 | Clearing history should also clear the saved site icons | The icons folder still lists the sites you visited. *(Privacy, likely; not yet checked fully.)* | Small |
+
+The three read-only reviewers listed more (fewer redraws, caching text sizes for the
+bookmarks bar, faster history search after big imports). These are smaller, or not
+yet checked.
+
+## Should Flint be in another language?
+
+**Stay with Rust.** Flint's own code shows its window in about 24 to 39 ms, uses no
+CPU at rest and about 36 MB of memory. Nearly all the remaining time is inside the
+Edge engine, and a different language wouldn't change that. Rust has no runtime to
+start and no garbage-collection pauses, so no other language would make Flint's part
+meaningfully faster.
+
+## Speed tests
+
+`bench/bench-startup.ps1` (how to run it is in `bench/README.md`). It needs a 12 s
+pause between launches: with shorter pauses the previous engine is still shutting
+down, and pages seemed to take 2.3 s.
+
+## Still unmeasured
+
+Typing speed in the address bar in Flint itself (only the search was timed), how
+smooth resizing is with many awake tabs, and memory with many real sites open.
