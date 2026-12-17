@@ -335,6 +335,8 @@ pub extern "system" fn popup_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
 
 impl App {
     pub fn focus_omnibox(&mut self, wi: usize, select_all: bool) {
+        // In full screen the address bar is hidden: typing would go nowhere.
+        self.leave_fullscreen(wi);
         let w = &mut self.windows[wi];
         w.omnibox.focused = true;
         unsafe {

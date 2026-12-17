@@ -46,6 +46,7 @@ fn matches(query: &[String], hay: &str) -> bool {
 
 impl App {
     pub fn open_palette(&mut self, wi: usize) {
+        self.leave_fullscreen(wi);
         if !self.windows[wi].layout.chrome {
             return;
         }

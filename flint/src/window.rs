@@ -1133,6 +1133,20 @@ impl App {
         }
     }
 
+    /// Leaves full screen (F11, or a page's video), so the toolbar is there to use.
+    pub fn leave_fullscreen(&mut self, wi: usize) {
+        if self.windows[wi].fullscreen.is_none() {
+            return;
+        }
+        let w = &self.windows[wi];
+        if let Some(view) = w.tabs.get(w.active).and_then(|t| t.view.as_ref()) {
+            unsafe {
+                let _ = view.webview.ExecuteScript(w!("document.fullscreenElement && document.exitFullscreen()"), None);
+            }
+        }
+        self.set_fullscreen(wi, false);
+    }
+
     pub fn set_fullscreen(&mut self, wi: usize, on: bool) {
         let w = &mut self.windows[wi];
         if on == w.fullscreen.is_some() {
