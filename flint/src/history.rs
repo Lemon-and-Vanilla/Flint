@@ -1,6 +1,8 @@
 //! Browsing history in SQLite, used for address bar suggestions.
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
 
@@ -8,6 +10,9 @@ use crate::util::{now_secs, strip_scheme};
 
 pub struct History {
     db: Connection,
+    /// The last search's ranked results. Typing one key asks twice (inline completion,
+    /// then the dropdown), so the second ask reuses the first. Cleared by any change.
+    last_search: RefCell<Option<(String, Instant, Vec<HistoryMatch>)>>,
 }
 
 #[derive(Clone, Debug)]
@@ -35,10 +40,11 @@ impl History {
              );
              CREATE INDEX IF NOT EXISTS urls_last_visit ON urls(last_visit DESC);",
         )?;
-        Ok(History { db })
+        Ok(History { db, last_search: RefCell::new(None) })
     }
 
     pub fn record_visit(&self, url: &str, title: &str, typed: bool) {
+        self.last_search.take();
         let r = self.db.execute(
             "INSERT INTO urls (url, title, visit_count, typed_count, last_visit) VALUES (?1, ?2, 1, ?3, ?4)
              ON CONFLICT(url) DO UPDATE SET
@@ -54,6 +60,7 @@ impl History {
     }
 
     pub fn update_title(&self, url: &str, title: &str) {
+        self.last_search.take();
         let _ = self.db.execute("UPDATE urls SET title = ?2 WHERE url = ?1", params![url, title]);
     }
 
@@ -61,6 +68,7 @@ impl History {
     /// last visit). Importing the same data twice doesn't double the counts.
     pub fn import(&self, rows: &[(String, String, i64, i64, i64)]) -> rusqlite::Result<usize> {
         let _ = self.db.busy_timeout(std::time::Duration::from_secs(10));
+        self.last_search.take();
         let tx = self.db.unchecked_transaction()?;
         {
             let mut stmt = tx.prepare(
@@ -96,11 +104,13 @@ impl History {
     }
 
     pub fn delete(&self, url: &str) {
+        self.last_search.take();
         let _ = self.db.execute("DELETE FROM urls WHERE url = ?1", params![url]);
     }
 
     /// Deletes pages visited since `since` (seconds; 0 = everything).
     pub fn clear_since(&self, since: i64) {
+        self.last_search.take();
         let _ = self.db.execute("DELETE FROM urls WHERE last_visit >= ?1", params![since]);
     }
 
@@ -109,6 +119,12 @@ impl History {
         let input = input.trim().to_lowercase();
         if input.is_empty() {
             return Vec::new();
+        }
+        if let Some((text, at, matches)) = &*self.last_search.borrow() {
+            // Only within the same keystroke: another connection (an import) may have written since.
+            if *text == input && at.elapsed() < Duration::from_secs(1) {
+                return matches.iter().take(limit).cloned().collect();
+            }
         }
         let like = format!("%{}%", input.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         let mut stmt = match self.db.prepare_cached(
@@ -148,8 +164,9 @@ impl History {
             })
             .collect();
         out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
-        out.truncate(limit);
-        out
+        let first = out.iter().take(limit).cloned().collect();
+        *self.last_search.borrow_mut() = Some((input, Instant::now(), out));
+        first
     }
 
     /// The best URL to complete inline as the user types (Chrome-style).
@@ -165,5 +182,57 @@ impl History {
             s.starts_with(&input_l) && s.trim_end_matches('/').split('/').count() == 1
         });
         root.or_else(|| matches.iter().find(|m| m.prefix)).cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db(name: &str) -> (std::path::PathBuf, History) {
+        let dir = std::env::temp_dir().join(format!("flint-history-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let h = History::open(&dir.join("history.db")).unwrap();
+        (dir, h)
+    }
+
+    #[test]
+    fn repeated_search_sees_new_visits() {
+        let (dir, h) = temp_db("repeat");
+        h.record_visit("https://example.com/", "Example", true);
+        assert_eq!(h.suggest("exa", 20).len(), 1);
+        assert_eq!(h.suggest("exa", 10).len(), 1, "the second ask reuses the first");
+        h.record_visit("https://example.org/", "Example org", true);
+        assert_eq!(h.suggest("exa", 10).len(), 2, "a new visit clears the reused result");
+        h.delete("https://example.com/");
+        assert_eq!(h.suggest("exa", 10).len(), 1, "a delete clears it too");
+        drop(h);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Timing only: cargo test -p flint --release -- --ignored --nocapture typing_speed
+    #[test]
+    #[ignore]
+    fn typing_speed_with_big_history() {
+        let (dir, h) = temp_db("speed");
+        let rows: Vec<_> = (0..100_000i64)
+            .map(|i| (format!("https://site{}.com/page/{i}?q={}", i % 3000, i * 7919 % 100_003), format!("Page {i} title"), 1, 0, 1_700_000_000 + i))
+            .collect();
+        h.import(&rows).unwrap();
+        let mut times = Vec::new();
+        for i in 0..15 {
+            let text = format!("zq{i}"); // matches nothing: the slowest case, a full scan
+            let t = Instant::now();
+            let _ = h.inline_completion(&text);
+            let a = t.elapsed().as_secs_f64() * 1000.0;
+            let _ = h.suggest(&text, 10);
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+            if i == 14 { println!("inline {a:.1} ms, then dropdown {:.1} ms", times[i] - a); }
+        }
+        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        println!("one keystroke, 100k-page history: median {:.1} ms", times[times.len() / 2]);
+        drop(h);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
