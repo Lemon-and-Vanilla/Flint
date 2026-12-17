@@ -76,7 +76,7 @@ was never touched.
 # Speed pass (Dec 16, 2026)
 
 A 30-minute test run of the optimize skill, on branch `optimize/2026-12-16-2348`
-(not merged into main). The PC was quiet (3 to 9% CPU) throughout. Test windows
+(since merged into main and installed). The PC was quiet (3 to 9% CPU) throughout. Test windows
 opened on the second screen. Numbers are medians; details are in `bench/results.md`.
 
 ## Before and after
