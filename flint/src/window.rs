@@ -416,6 +416,8 @@ pub fn compute_layout(w_px: i32, h_px: i32, dpi: u32, tabs: &[Tab], o: &LayoutOp
         let tab_top = if o.maximized { 2.0 } else if o.compact { 5.0 } else { 7.0 };
         let strip_l = 8.0;
         let strip_r = w - 3.0 * CAPTION_W - 36.0 - 40.0; // leave a grab area before the caption buttons
+        // Private windows: "+" and the all-tabs button must end before the badge.
+        let strip_r = if l.badge.is_empty() { strip_r } else { strip_r.min(l.badge.l - 68.0) };
         let pinned = tabs.iter().filter(|t| t.pinned).count();
         let unpinned = tabs.len() - pinned;
         let avail = (strip_r - strip_l - pinned as f32 * PINNED_W).max(0.0);
@@ -654,6 +656,8 @@ pub struct BrowserWindow {
     pub side_scroll: f32,
     /// Top tabs: the first unpinned tab shown when they don't all fit.
     pub strip_first: usize,
+    /// Wheel movement over the top tabs not yet a full notch.
+    pub strip_wheel: i32,
     /// Width of the docked extension side panel, in DIPs (0: none).
     pub panel_w: f32,
     /// Pinned extensions' icons, by extension ID: (render target generation, bitmap).
@@ -776,6 +780,7 @@ impl BrowserWindow {
                 bar: None,
                 side_scroll: 0.0,
                 strip_first: 0,
+                strip_wheel: 0,
                 panel_w: 0.0,
                 ext_icons: Default::default(),
             };
@@ -1524,8 +1529,15 @@ impl App {
             if w.layout.all_tabs.is_empty() || pt.y as f32 / s >= w.layout.tab_row {
                 return;
             }
+            // Touchpads send many small steps: move a tab per full notch.
+            w.strip_wheel += delta as i32;
+            let notches = w.strip_wheel / 120;
+            if notches == 0 {
+                return;
+            }
+            w.strip_wheel -= notches * 120;
             let first = w.layout.strip_first;
-            let next = if delta > 0 { first.saturating_sub(1) } else { first + 1 };
+            let next = if notches > 0 { first.saturating_sub(notches as usize) } else { first + (-notches) as usize };
             if next != first {
                 w.strip_first = next;
                 self.layout(wi);
@@ -1897,6 +1909,7 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 dispatch(move |app| {
                     if let Some(wi) = app.window_index(hwnd) {
                         app.layout(wi);
+                        app.reveal_active_tab(wi);
                         app.follow_ext_popup(wi);
                     }
                 });

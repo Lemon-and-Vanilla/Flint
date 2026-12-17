@@ -1,3 +1,48 @@
+# Ten ideas built (Dec 17, 2026)
+
+All ten ideas from the ponder review below, plus your three decisions, are built,
+each checked in a test copy unless noted.
+
+| # | What | How it was checked |
+|---|---|---|
+| 1 | Password import keeps the password you already had saved | New test |
+| 2 | Private windows ask before saving a password, including one Flint suggested | Code traced (needs a real sign-up form) |
+| 3 | Pop-ups need a click (Settings > Pop-ups, on by default); a bar says "Blocked a pop-up" with **Open it** | Test copy: blocked, then opened from the bar; a clicked pop-up opened at once |
+| 4 | Ctrl+Shift+T also reopens a closed window (whichever closed last) | Code traced (needs real keystrokes) |
+| 5 | The page engine restarts itself if it crashes, and reloads your tabs | Test copy: engine process killed, tabs came back, bar shown |
+| 6 | A bar says so when bookmarks, passwords, settings or extensions can't be saved | Test copy: locked bookmarks file showed the bar |
+| 7 | Undo for removed bookmarks (star, bar menu, Bookmarks page) | Test copy: removed B from A,B,C, Undo put it back in place |
+| 8 | A copied password is cleared from the clipboard after a minute (unless you copied something else) | Code read (needs Windows Hello) |
+| 9 | Top tabs scroll with the mouse wheel when they don't fit, with an all-tabs list button | Test copy with 80 tabs |
+| 10 | Settings > Site permissions lists what you allowed or blocked, with Reset | Test copy (permissions stored with a temporary test build) |
+| 11 | Settings > Your data: Back up and Restore | Test copy through the real folder dialog; restore applied on restart; new test |
+| 12 | A welcome page the first time Flint opens on a new profile | Test copy: shown once, settings saved, not shown again |
+
+A fresh review of these features found 14 problems; 13 were confirmed and fixed:
+
+- Restore moves your current data into a "before-restore" folder instead of
+  deleting it, so a failed step loses nothing and a restore can be undone by hand.
+  Items the backup doesn't have are moved aside too, so a restore really restores.
+- Closing Flint with a restore waiting now exits at once, so reopening applies it
+  (before, reopening within 8 seconds skipped it until some later start).
+- A backup that fails part-way is deleted, never left half made. If history can't
+  be copied, the backup goes ahead without it and says so.
+- A copied password is cleared when Flint exits, not only after a minute.
+- The "Blocked a pop-up" bar goes away when the page moves on, and has no
+  Open it button for a pop-up with no address.
+- Importing passwords into an unreadable passwords file now says so, instead of
+  reporting success and saving nothing.
+- Ctrl+Shift+T skips closed windows that held only empty tabs.
+- Undo doesn't add a bookmark twice if you bookmarked the page again meanwhile.
+- Top tabs: the active tab stays in view after resizing or pinning; "+" and the
+  all-tabs button no longer run under the Private badge; touchpad scrolling
+  moves one tab per notch, not per tiny step.
+- The engine restart limit (3) only counts crashes within 10 minutes of each
+  other, and extension pop-ups are closed when the engine dies.
+
+Not changed: private windows don't get the "engine restarted" bar (bars skip
+private windows on purpose).
+
 # Ponder review (Dec 17, 2026)
 
 You asked for 30 minutes; the run went from 00:33 to about 01:05. Everything is on
@@ -93,11 +138,12 @@ Tests: 16 at the start, 24 now (plus the speed test), all passing.
 
 - **Pinned tabs and sleeping:** the plan says pinning exempts a tab from sleeping,
   but pinned tabs were still frozen. Fixed (#10).
-- **"Private saves nothing" vs a suggested password:** in a private window a
-  password Flint suggests is still lost, because saving it would break "private
-  saves nothing". Should Flint ask before saving it there?
+- **"Private saves nothing" vs a suggested password:** decided: private windows
+  ask before saving, also for a suggested password. Built.
 
 ## Ideas
+
+All ten are built (see "Ten ideas built" above).
 
 | # | Idea | What it gives you | Size of job |
 |---|---|---|---|
@@ -292,9 +338,9 @@ The next ponder run reads this first and starts where coverage is oldest.
 
 | Area | Last reviewed | How | Still open |
 |---|---|---|---|
-| Windows and drawing (app, window, paint, render, theme, shortcuts, palette, main) | Dec 17, 2026 | Read in full + fixes reviewed | Closed windows lost; tab strip overflow; Ctrl+N placement; emoji |
-| Tabs and pages (tab, omnibox, internal, pages_backend, flint/pages) | Dec 17, 2026 | Read in full + fixes reviewed | Pop-ups without a click; unsent typing in sleeping tabs |
-| Saved data (settings, bookmarks, history, session, favicons, import, passwords) | Dec 17, 2026 | Read in full + fixes reviewed | Password import overwrites newer; big import freezes UI |
+| Windows and drawing (app, window, paint, render, theme, shortcuts, palette, main) | Dec 17, 2026 | Read in full + fixes reviewed | Ctrl+N placement; emoji (closed windows and tab overflow done Dec 17) |
+| Tabs and pages (tab, omnibox, internal, pages_backend, flint/pages) | Dec 17, 2026 | Read in full + fixes reviewed | Unsent typing in sleeping tabs (pop-ups done Dec 17) |
+| Saved data (settings, bookmarks, history, session, favicons, import, passwords) | Dec 17, 2026 | Read in full + fixes reviewed | Big import freezes UI (password import fixed Dec 17) |
 | Ad blocker and extensions (blocker, extensions, ext_ui, ext_popup, ext_shim) | Dec 17, 2026 | Read in full | Ghost extension after remove; no install time limit; no signature check |
 | Windows integration (updater, winshell, single_instance, crash) | Dec 17, 2026 | Read in full + fixes reviewed | Update feed unsigned; shutdown doesn't save placement |
 | Installer, scripts, docs | Dec 17, 2026 | Read in full | WebView2 check; uninstall checks; PHASE4/5 and map out of date |

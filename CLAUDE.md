@@ -23,8 +23,9 @@ Update these instead of starting new status files.
 | `flint/src/window.rs`, `paint.rs`, `render.rs` | Browser windows: layout, clicks, drawing |
 | `flint/src/tab.rs` | Tabs and their web views; navigation and engine events |
 | `flint/src/omnibox.rs`, `palette.rs`, `shortcuts.rs` | Address bar, command palette, keyboard shortcuts |
-| `flint/src/internal.rs`, `pages_backend.rs`, `flint/pages/` | flint:// pages (Settings, History, Bookmarks, Passwords, Extensions) |
-| `flint/src/settings.rs`, `bookmarks.rs`, `history.rs`, `session.rs`, `favicons.rs`, `import.rs` | Saved data |
+| `flint/src/internal.rs`, `pages_backend.rs`, `flint/pages/` | flint:// pages (Settings, History, Bookmarks, Passwords, Extensions, and Welcome on first run) |
+| `flint/src/settings.rs`, `bookmarks.rs`, `history.rs`, `session.rs`, `favicons.rs`, `import.rs`, `backup.rs` | Saved data (backup.rs: Settings > Back up / Restore) |
+| `flint/src/bar.rs` | The info bar under the toolbar (blocked pop-up, undo, engine restarted, couldn't save) |
 | `flint/src/passwords.rs`, `passwords_ui.rs`, `hello.rs`, `flint/pages/autofill.js` | Password manager (DPAPI-encrypted, Windows Hello) |
 | `flint/src/blocker.rs` | Built-in ad blocker (uBlock Origin Lite) |
 | `flint/src/extensions.rs`, `ext_ui.rs`, `ext_popup.rs`, `ext_shim.js` | Chrome Web Store extensions |

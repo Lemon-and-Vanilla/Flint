@@ -431,6 +431,7 @@ impl App {
             w.active = w.tabs.iter().position(|t| t.id == id).unwrap_or(0);
         }
         self.layout(wi);
+        self.reveal_active_tab(wi);
         self.windows[wi].invalidate();
         self.mark_session_dirty();
     }
@@ -748,6 +749,11 @@ impl App {
         if stale {
             tab.pw_prompt = None;
         }
+        // A bar about the old page (a blocked pop-up) doesn't belong to the new one.
+        if self.windows[wi].bar.as_ref().is_some_and(|b| b.tab == Some(id)) {
+            self.windows[wi].bar = None;
+            self.layout(wi);
+        }
         self.refresh_key(wi, stale);
         self.set_loading_spinner();
         self.windows[wi].invalidate();
@@ -949,15 +955,21 @@ impl App {
                 Some(h) => format!("Blocked a pop-up from this page (to {h})"),
                 None => "Blocked a pop-up from this page".to_string(),
             };
-            let bar = crate::bar::Bar::message(crate::render::glyph::INFO, text)
-                .with_button("Open it", move |app, wi| {
+            let bar = crate::bar::Bar::message(crate::render::glyph::INFO, text);
+            // A pop-up with no address is filled in by the page itself, which can't
+            // happen any more: nothing worth opening.
+            let bar = if crate::util::is_blank(&uri) {
+                bar
+            } else {
+                bar.with_button("Open it", move |app, wi| {
                     let Some((_, ti)) = app.find_tab(opener) else {
                         app.add_tab(wi, &uri, None, true);
                         return;
                     };
                     app.add_tab(wi, &uri, Some(ti + 1), true);
                 })
-                .for_tab(opener);
+            };
+            let bar = bar.for_tab(opener);
             self.show_bar(wi, bar);
             return;
         }

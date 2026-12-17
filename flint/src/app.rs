@@ -102,6 +102,7 @@ pub struct App {
     exiting: bool,
     /// Times the engine was started again after stopping by itself (to stop a loop).
     engine_restarts: u32,
+    last_engine_restart: Option<std::time::Instant>,
     /// An engine restart is waiting or under way.
     engine_recovering: bool,
     pub last_active_window: HWND,
@@ -253,6 +254,7 @@ pub fn run(cli: Cli) -> windows::core::Result<()> {
         session_timer: false,
         exiting: false,
         engine_restarts: 0,
+        last_engine_restart: None,
         engine_recovering: false,
         last_active_window: HWND::default(),
         bookmarks: Bookmarks::load(&cli.data_dir),
@@ -543,6 +545,15 @@ impl App {
         self.blocker.close_bridge();
         self.private_blocker = crate::blocker::PrivateBlocker::NotStarted;
         self.extensions.private_added.clear();
+        // Extension pop-ups and the side panel were views on the dead engine.
+        self.close_ext_popup();
+        self.close_ext_panel();
+        // Count only crashes close together: one a day shouldn't use up the restarts.
+        let now = std::time::Instant::now();
+        if self.last_engine_restart.is_some_and(|t| now.duration_since(t).as_secs() > 600) {
+            self.engine_restarts = 0;
+        }
+        self.last_engine_restart = Some(now);
         if self.engine_restarts >= 3 {
             log!("engine keeps stopping; not restarting it again");
             self.show_bar_everywhere(|| {
@@ -613,7 +624,8 @@ impl App {
         self.close_ext_popup_of(self.windows[wi].hwnd);
         // Closing one window of several: keep it for Ctrl+Shift+T. (The last window is
         // kept by the session instead; private windows are never kept.)
-        if self.windows.len() > 1 && !self.windows[wi].private && !self.windows[wi].tabs.is_empty() {
+        let worth_keeping = self.windows[wi].tabs.iter().any(|t| !crate::util::is_blank(&t.url));
+        if self.windows.len() > 1 && !self.windows[wi].private && worth_keeping {
             let window = self.session_window(wi);
             let seq = self.new_id();
             self.closed_windows.push(ClosedWindow { window, seq });
@@ -637,7 +649,10 @@ impl App {
                 unsafe { PostQuitMessage(0) };
             } else {
                 self.exiting = true;
-                unsafe { SetTimer(Some(self.msg_hwnd), TIMER_EXIT, EXIT_GRACE_MS, None) };
+                // A restore waiting for the next start: exit fully, so the next launch
+                // is a real start that applies it (not a reopen of this warm copy).
+                let grace = if crate::backup::pending(&self.data_dir) { 0 } else { EXIT_GRACE_MS };
+                unsafe { SetTimer(Some(self.msg_hwnd), TIMER_EXIT, grace.max(1), None) };
             }
         } else {
             self.mark_session_dirty();
@@ -645,6 +660,7 @@ impl App {
     }
 
     pub fn quit(&mut self) {
+        crate::passwords_ui::clear_copied_password();
         self.save_session_now();
         while !self.windows.is_empty() {
             let wi = self.windows.len() - 1;
@@ -673,6 +689,7 @@ impl App {
                     let _ = KillTimer(Some(self.msg_hwnd), TIMER_EXIT);
                 }
                 if self.windows.is_empty() {
+                    crate::passwords_ui::clear_copied_password();
                     self.blocker.close_bridge();
                     self.env = None;
                     unsafe { PostQuitMessage(0) };

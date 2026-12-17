@@ -30,11 +30,12 @@ const ITEMS: &[&str] = &[
     "passwords.dat",
     "blocker-sites.json",
     "session.json",
-    "extensions.json",
-    "extensions",
+    "extensions", // the extensions and their list; re-added to the engine at start
 ];
 
 const PENDING: &str = "restore-pending";
+/// Where a restore moves the data it replaced.
+const BEFORE: &str = "before-restore";
 
 const NOTE: &str = "This is a backup of your Flint browser data: bookmarks, history, saved passwords,
 settings, open tabs, ad-blocker site choices and extensions.
@@ -94,14 +95,19 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Copies your data into a new backup folder in `parent`. `history` writes a
 /// consistent copy of the history database to the path it's given (it's open).
-pub fn back_up(data_dir: &Path, parent: &Path, mut history: impl FnMut(&Path) -> bool) -> Result<PathBuf, String> {
+pub fn back_up(data_dir: &Path, parent: &Path, mut history: impl FnMut(&Path) -> bool) -> Result<(PathBuf, Vec<&'static str>), String> {
+    let mut skipped = Vec::new();
     let dir = new_backup_dir(parent);
     std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create the folder: {e}"))?;
     for item in ITEMS {
         let from = data_dir.join(item);
         let to = dir.join(item);
         let r = if *item == "history.db" {
-            if history(&to) { Ok(()) } else { Err("couldn't copy history".to_string()) }
+            // Without history the backup is still worth having; the reply says so.
+            if !history(&to) {
+                skipped.push("history");
+            }
+            Ok(())
         } else if from.is_dir() {
             copy_dir(&from, &to).map_err(|e| e.to_string())
         } else if from.is_file() {
@@ -111,12 +117,13 @@ pub fn back_up(data_dir: &Path, parent: &Path, mut history: impl FnMut(&Path) ->
         };
         if let Err(e) = r {
             log!("backup: {item} failed: {e}");
+            let _ = std::fs::remove_dir_all(&dir); // never leave a half backup
             return Err(format!("{item}: {e}"));
         }
     }
     let _ = std::fs::write(dir.join("About this backup.txt"), NOTE.replace('\n', "\r\n"));
     log!("backup: done");
-    Ok(dir)
+    Ok((dir, skipped))
 }
 
 /// Whether `dir` looks like a Flint backup.
@@ -147,34 +154,54 @@ pub fn stage_restore(data_dir: &Path, backup: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// At start-up, before anything is loaded: moves a staged restore into place.
+/// Whether a restore is waiting for the next start.
+pub fn pending(data_dir: &Path) -> bool {
+    data_dir.join(PENDING).is_dir()
+}
+
+/// At start-up, before anything is loaded: moves a staged restore into place. The
+/// data it replaces (including items the backup doesn't have) is moved aside into
+/// "before-restore", so nothing is deleted and a failed step loses nothing.
 pub fn apply_pending(data_dir: &Path) {
     let pending = data_dir.join(PENDING);
     if !pending.is_dir() {
         return;
     }
     log!("restore: applying a backup");
+    let aside = data_dir.join(BEFORE);
+    let _ = std::fs::remove_dir_all(&aside);
+    let _ = std::fs::create_dir_all(&aside);
+    let mut failed = false;
     for item in ITEMS {
-        let from = pending.join(item);
-        if !from.exists() {
-            continue;
-        }
-        let to = data_dir.join(item);
-        if to.is_dir() {
-            let _ = std::fs::remove_dir_all(&to);
-        } else if to.exists() {
-            let _ = std::fs::remove_file(&to);
+        let (from, to) = (pending.join(item), data_dir.join(item));
+        // Move the current one aside first.
+        if to.exists() {
+            if let Err(e) = std::fs::rename(&to, aside.join(item)) {
+                log!("restore: {item} is in use, left as it was: {e}");
+                failed = true;
+                continue;
+            }
         }
         if *item == "history.db" {
-            // The old database's journal files would be applied to the restored one.
-            let _ = std::fs::remove_file(data_dir.join("history.db-wal"));
-            let _ = std::fs::remove_file(data_dir.join("history.db-shm"));
+            // The old database's journal belongs to it, not to the restored one.
+            for j in ["history.db-wal", "history.db-shm"] {
+                let _ = std::fs::rename(data_dir.join(j), aside.join(j));
+            }
         }
-        if let Err(e) = std::fs::rename(&from, &to) {
-            log!("restore: {item} failed: {e}");
+        if from.exists() {
+            if let Err(e) = std::fs::rename(&from, &to) {
+                log!("restore: {item} failed, put back: {e}");
+                let _ = std::fs::rename(aside.join(item), &to);
+                failed = true;
+            }
         }
     }
-    let _ = std::fs::remove_dir_all(&pending);
+    if failed {
+        // Keep what's left, to try again at the next start.
+        log!("restore: not finished; will try again at the next start");
+    } else {
+        let _ = std::fs::remove_dir_all(&pending);
+    }
 }
 
 #[cfg(test)]
@@ -190,7 +217,10 @@ mod tests {
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(data.join("bookmarks.json"), "old marks").unwrap();
         std::fs::write(data.join("extensions").join("abc").join("manifest.json"), "{}").unwrap();
-        let dir = back_up(&data, &out, |to| std::fs::write(to, "history copy").is_ok()).unwrap();
+        std::fs::write(data.join("passwords.dat"), "newer passwords").unwrap();
+        let (dir, skipped) = back_up(&data, &out, |to| std::fs::write(to, "history copy").is_ok()).unwrap();
+        assert!(skipped.is_empty());
+        std::fs::remove_file(dir.join("passwords.dat")).unwrap(); // as if made before any were saved
         assert!(is_backup(&dir));
         assert_eq!(std::fs::read_to_string(dir.join("history.db")).unwrap(), "history copy");
         assert!(dir.join("extensions").join("abc").join("manifest.json").is_file());
@@ -204,6 +234,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(data.join("history.db")).unwrap(), "history copy");
         assert!(!data.join("history.db-wal").exists());
         assert!(!data.join(PENDING).exists());
+        // What it replaced, and what the backup didn't have, is kept aside.
+        assert!(!data.join("passwords.dat").exists());
+        assert_eq!(std::fs::read_to_string(data.join(BEFORE).join("passwords.dat")).unwrap(), "newer passwords");
+        assert_eq!(std::fs::read_to_string(data.join(BEFORE).join("bookmarks.json")).unwrap(), "new marks");
+        assert!(data.join("extensions").join("abc").join("manifest.json").is_file());
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -228,7 +228,9 @@ impl App {
                                     app.history().is_some_and(|h| h.copy_to(to))
                                 });
                                 match r {
-                                    Ok(dir) => json!({ "ok": true, "folder": dir.to_string_lossy() }),
+                                    Ok((dir, skipped)) => {
+                                        json!({ "ok": true, "folder": dir.to_string_lossy(), "skipped": skipped })
+                                    }
                                     Err(e) => json!({ "ok": false, "error": e }),
                                 }
                             }
@@ -254,7 +256,7 @@ impl App {
                                 windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
                                     Some(hwnd),
                                     &windows::core::HSTRING::from(
-                                        "Restore this backup?\n\nYour current bookmarks, history, saved passwords, settings, open tabs and extensions will be replaced by the ones in the backup. This can\u{2019}t be undone.\n\nThe backup is put in place the next time you open Flint.",
+                                        "Restore this backup?\n\nYour current bookmarks, history, saved passwords, settings, open tabs and extensions will be replaced by the ones in the backup. What you have now is moved to a \u{201c}before-restore\u{201d} folder in Flint\u{2019}s data folder, not deleted.\n\nThe backup is put in place the next time you open Flint.",
                                     ),
                                     windows::core::w!("Restore backup"),
                                     windows::Win32::UI::WindowsAndMessaging::MB_YESNO

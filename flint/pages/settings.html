@@ -266,7 +266,7 @@ const loadPerms = async () => {
 loadPerms();
 $('#backup').onclick = async () => {
   const r = await flint.call('backup');
-  if (r && r.ok) toast('Backed up to ' + r.folder);
+  if (r && r.ok) toast('Backed up to ' + r.folder + (r.skipped && r.skipped.length ? ' (without ' + r.skipped.join(', ') + ', which couldn\u2019t be copied)' : ''));
   else if (r && !r.cancelled) toast('Couldn\u2019t back up: ' + (r.error || 'unknown error'));
 };
 $('#restore').onclick = async () => {

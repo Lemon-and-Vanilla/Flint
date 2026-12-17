@@ -227,6 +227,9 @@ impl Vault {
     /// password (the owner's choice: the saved one always wins, since an old export
     /// may hold a password changed since). Returns (added, kept, skipped).
     pub fn import_csv(&mut self, text: &str) -> Result<(usize, usize, usize), String> {
+        if self.unreadable {
+            return Err("your saved passwords file can't be read, so nothing can be added to it".into());
+        }
         let rows = parse_csv(text);
         let header: Vec<String> = rows.first().ok_or("the file is empty")?.iter().map(|h| h.trim().to_lowercase()).collect();
         let col = |names: &[&str]| header.iter().position(|h| names.contains(&h.as_str()));

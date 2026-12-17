@@ -24,6 +24,9 @@ A fast, lightweight Windows browser for daily use by you and a few friends.
 | Search | Google by default |
 | Users | You and friends: needs an installer and auto-updates |
 | Approach | Fast core first, then add features one at a time while measuring speed |
+| Password import conflicts | The password already saved in Flint wins; the file's differing one is skipped and counted |
+| Pop-ups | Pop-ups a page opens without a click are blocked by default, with a bar to open them anyway; a Settings switch turns this off |
+| Passwords in private windows | Flint asks before saving (also for a password it suggested); nothing is saved without a Save click |
 
 ---
 

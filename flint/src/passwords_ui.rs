@@ -408,15 +408,29 @@ pub fn copy_text(hwnd: HWND, text: &str) -> bool {
 /// copied password shouldn't sit there, but something copied since is left alone).
 fn clear_clipboard_later() {
     let copied = unsafe { GetClipboardSequenceNumber() };
+    COPIED_PASSWORD.store(copied, std::sync::atomic::Ordering::SeqCst);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(60));
-        unsafe {
-            if GetClipboardSequenceNumber() == copied && OpenClipboard(None).is_ok() {
-                let _ = EmptyClipboard();
-                let _ = CloseClipboard();
-            }
-        }
+        clear_clipboard_if(copied);
     });
+}
+
+/// The clipboard's sequence number right after a password was copied (0: none waiting).
+static COPIED_PASSWORD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn clear_clipboard_if(copied: u32) {
+    unsafe {
+        if copied != 0 && GetClipboardSequenceNumber() == copied && OpenClipboard(None).is_ok() {
+            let _ = EmptyClipboard();
+            let _ = CloseClipboard();
+        }
+    }
+}
+
+/// When Flint exits: a password copied less than a minute ago is cleared now, since
+/// the timer goes with the process.
+pub fn clear_copied_password() {
+    clear_clipboard_if(COPIED_PASSWORD.swap(0, std::sync::atomic::Ordering::SeqCst));
 }
 
 /// Puts text on the clipboard, kept out of Windows' clipboard history and cloud sync.

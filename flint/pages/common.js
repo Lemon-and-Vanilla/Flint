@@ -60,7 +60,7 @@ const toast = (text) => {
   t.textContent = text;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(2200, text.length * 55));
 };
 const pagesNav = (current) => el('nav', { class: 'pages' },
   [['settings', 'Settings'], ['history', 'History'], ['bookmarks', 'Bookmarks'], ['passwords', 'Passwords'], ['extensions', 'Extensions']]

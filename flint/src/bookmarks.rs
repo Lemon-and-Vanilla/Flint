@@ -221,6 +221,10 @@ impl Bookmarks {
     pub fn put_back(&mut self, removed: Vec<Removed>) {
         for r in removed.into_iter().rev() {
             let parent = if self.children_mut(&r.parent).is_some() { r.parent } else { Parent::Bar };
+            // Bookmarked again since it was removed: don't add it twice.
+            if r.node.url.as_deref().is_some_and(|u| self.contains_url(u)) {
+                continue;
+            }
             if let Some(list) = self.children_mut(&parent) {
                 let at = r.index.min(list.len());
                 list.insert(at, r.node);
