@@ -799,7 +799,16 @@ impl App {
         }
         let tab = &mut self.windows[wi].tabs[ti];
         let typed = std::mem::take(&mut tab.typed_nav);
-        let (url, title) = (tab.url.clone(), tab.title.clone());
+        // The loaded page's own title: the tab may still show the previous page's
+        // (the title event comes later, or never for a page without one).
+        let title = match &tab.view {
+            Some(view) => {
+                let t = read_string(|p| unsafe { view.webview.DocumentTitle(p) });
+                if t == tab.url || t.starts_with("about:") { String::new() } else { t.chars().take(500).collect() }
+            }
+            None => String::new(),
+        };
+        let url = tab.url.clone();
         let private = self.windows[wi].private;
         if success && is_web_url(&url) && !private {
             if let Some(h) = self.history() {
