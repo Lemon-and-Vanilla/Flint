@@ -79,6 +79,12 @@ pub struct BookmarkMatch {
     pub url: String,
 }
 
+/// The same page, allowing for a trailing "/" ("https://x.com" and "https://x.com/"),
+/// so the star finds a bookmark whose address was typed without it.
+fn same_page(a: &str, b: &str) -> bool {
+    a == b || a.trim_end_matches('/') == b.trim_end_matches('/')
+}
+
 impl Bookmarks {
     pub fn load(data_dir: &Path) -> Bookmarks {
         let path = data_dir.join("bookmarks.json");
@@ -137,7 +143,7 @@ impl Bookmarks {
 
     pub fn contains_url(&self, url: &str) -> bool {
         fn walk(nodes: &[Node], url: &str) -> bool {
-            nodes.iter().any(|n| n.url.as_deref() == Some(url) || walk(&n.children, url))
+            nodes.iter().any(|n| n.url.as_deref().is_some_and(|u| same_page(u, url)) || walk(&n.children, url))
         }
         walk(&self.bar, url) || walk(&self.other, url)
     }
@@ -155,7 +161,7 @@ impl Bookmarks {
     pub fn remove_url(&mut self, url: &str) -> bool {
         fn walk(nodes: &mut Vec<Node>, url: &str) -> bool {
             let before = nodes.len();
-            nodes.retain(|n| n.url.as_deref() != Some(url));
+            nodes.retain(|n| !n.url.as_deref().is_some_and(|u| same_page(u, url)));
             let mut removed = nodes.len() != before;
             for n in nodes.iter_mut() {
                 removed |= walk(&mut n.children, url);
@@ -397,6 +403,18 @@ mod tests {
         let d = std::env::temp_dir().join(format!("flint-test-{name}-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn star_finds_a_bookmark_without_the_trailing_slash() {
+        let dir = temp_dir("bm-slash");
+        let _ = std::fs::remove_file(dir.join("bookmarks.json"));
+        let mut b = Bookmarks::load(&dir);
+        b.add("Example", "https://example.com");
+        assert!(b.contains_url("https://example.com/"));
+        assert!(b.remove_url("https://example.com/"));
+        assert!(!b.contains_url("https://example.com"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
