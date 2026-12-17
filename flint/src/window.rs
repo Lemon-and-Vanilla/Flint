@@ -75,6 +75,8 @@ pub const COMPACT: Metrics = Metrics {
 const CAPTION_W: f32 = 46.0;
 const TAB_MAX_W: f32 = 240.0;
 const TAB_MIN_W: f32 = 44.0;
+/// Width of top tabs once they no longer fit and the strip scrolls: wide enough for a title.
+const TAB_SCROLL_W: f32 = 120.0;
 const PINNED_W: f32 = 44.0;
 pub const SIDEBAR_W: f32 = 248.0;
 pub const SIDEBAR_COLLAPSED_W: f32 = 52.0;
@@ -118,6 +120,8 @@ pub struct LayoutOpts {
     pub buttons: Buttons,
     /// How far the vertical tab list is scrolled.
     pub side_scroll: f32,
+    /// Top tabs: the first unpinned tab shown when they don't all fit.
+    pub strip_first: usize,
     /// Pinned extensions (IDs) to show as toolbar buttons.
     pub pins: Vec<String>,
     /// Width of the docked extension side panel (0: none).
@@ -141,6 +145,8 @@ pub enum Hit {
     Tab(usize),
     TabClose(usize),
     NewTab,
+    /// The "all tabs" list button, when the top tabs don't all fit.
+    AllTabs,
     Min,
     Max,
     Close,
@@ -236,6 +242,11 @@ pub struct Layout {
     pub side_toggle: RectF,
     pub side_list: RectF,
     pub side_scroll: f32,
+    /// Top tabs that don't all fit: the first unpinned one shown, how many are shown,
+    /// and the "all tabs" button (empty when everything fits).
+    pub strip_first: usize,
+    pub strip_shown: usize,
+    pub all_tabs: RectF,
     /// The "Private" badge in private windows.
     pub badge: RectF,
     /// The puzzle-piece button and pinned extension buttons (with their IDs).
@@ -316,6 +327,9 @@ impl Layout {
             }
             if self.new_tab.contains(x, y) {
                 return Hit::NewTab;
+            }
+            if self.all_tabs.contains(x, y) {
+                return Hit::AllTabs;
             }
             return Hit::Caption;
         }
@@ -402,18 +416,43 @@ pub fn compute_layout(w_px: i32, h_px: i32, dpi: u32, tabs: &[Tab], o: &LayoutOp
         let tab_top = if o.maximized { 2.0 } else if o.compact { 5.0 } else { 7.0 };
         let strip_l = 8.0;
         let strip_r = w - 3.0 * CAPTION_W - 36.0 - 40.0; // leave a grab area before the caption buttons
-        let pinned = tabs.iter().filter(|t| t.pinned).count() as f32;
-        let unpinned = tabs.len() as f32 - pinned;
-        let avail = (strip_r - strip_l - pinned * PINNED_W).max(0.0);
-        let tab_w = if unpinned > 0.0 { (avail / unpinned).clamp(TAB_MIN_W.min(avail / unpinned), TAB_MAX_W) } else { 0.0 };
+        let pinned = tabs.iter().filter(|t| t.pinned).count();
+        let unpinned = tabs.len() - pinned;
+        let avail = (strip_r - strip_l - pinned as f32 * PINNED_W).max(0.0);
+        // When they don't all fit at the narrowest width, show a run of them (scrolled
+        // with the mouse wheel) and an "all tabs" button; "+" always stays in view.
+        let overflow = unpinned as f32 * TAB_MIN_W > avail;
+        let (avail, shown) = if overflow {
+            let avail = (avail - 36.0).max(TAB_MIN_W);
+            (avail, ((avail / TAB_SCROLL_W) as usize).max(1))
+        } else {
+            (avail, unpinned)
+        };
+        let first = if overflow { o.strip_first.min(unpinned - shown) } else { 0 };
+        l.strip_first = first;
+        l.strip_shown = shown;
+        let tab_w = if shown > 0 { (avail / shown as f32).min(TAB_MAX_W) } else { 0.0 };
         let mut x = strip_l;
+        let mut u = 0;
         for t in tabs {
-            let tw = if t.pinned { PINNED_W } else { tab_w.max(28.0) };
-            l.tabs.push(RectF::new(x, tab_top, x + tw, tab_row));
-            x += tw;
+            if t.pinned {
+                l.tabs.push(RectF::new(x, tab_top, x + PINNED_W, tab_row));
+                x += PINNED_W;
+                continue;
+            }
+            if u >= first && u < first + shown {
+                l.tabs.push(RectF::new(x, tab_top, x + tab_w, tab_row));
+                x += tab_w;
+            } else {
+                l.tabs.push(RectF::default()); // scrolled out of view
+            }
+            u += 1;
         }
         let ncy = (tab_top + tab_row) / 2.0;
         l.new_tab = RectF::new(x + 4.0, ncy - 14.0, x + 32.0, ncy + 14.0);
+        if overflow {
+            l.all_tabs = RectF::new(l.new_tab.r + 2.0, ncy - 14.0, l.new_tab.r + 30.0, ncy + 14.0);
+        }
     }
 
     // Toolbar: back, forward, reload | address bar | shield, downloads, menu.
@@ -613,6 +652,8 @@ pub struct BrowserWindow {
     pub bar: Option<crate::bar::Bar>,
     /// How far the vertical tab list is scrolled, in DIPs.
     pub side_scroll: f32,
+    /// Top tabs: the first unpinned tab shown when they don't all fit.
+    pub strip_first: usize,
     /// Width of the docked extension side panel, in DIPs (0: none).
     pub panel_w: f32,
     /// Pinned extensions' icons, by extension ID: (render target generation, bitmap).
@@ -734,6 +775,7 @@ impl BrowserWindow {
                 notice: None,
                 bar: None,
                 side_scroll: 0.0,
+                strip_first: 0,
                 panel_w: 0.0,
                 ext_icons: Default::default(),
             };
@@ -1081,6 +1123,7 @@ impl App {
                 extensions: s.shows("extensions"),
             },
             side_scroll: w.side_scroll,
+            strip_first: w.strip_first,
             pins: self.extensions.pins(w.private),
             panel: w.panel_w,
         };
@@ -1088,6 +1131,7 @@ impl App {
         let w = &mut self.windows[wi];
         w.layout = compute_layout(rc.right, rc.bottom, w.dpi, &w.tabs, &opts);
         w.side_scroll = w.layout.side_scroll;
+        w.strip_first = w.layout.strip_first;
         self.layout_bookmarks_bar(wi);
         let glass_theme = self.theme.glass;
         let w = &mut self.windows[wi];
@@ -1271,7 +1315,7 @@ impl App {
         };
         let mut to = from;
         for (i, r) in l.tabs.iter().enumerate() {
-            if w.tabs[i].pinned != pinned {
+            if w.tabs[i].pinned != pinned || r.is_empty() {
                 continue;
             }
             if i < from && before(r) {
@@ -1326,6 +1370,7 @@ impl App {
         match hit {
             Hit::TabClose(i) => self.close_tab(wi, i),
             Hit::NewTab => self.new_tab(wi),
+            Hit::AllTabs => self.all_tabs_menu(wi),
             Hit::Back => self.go_back(wi),
             Hit::Forward => self.go_forward(wi),
             Hit::Reload => self.reload_or_stop(wi),
@@ -1469,14 +1514,25 @@ impl App {
     /// Mouse wheel over the vertical tab list scrolls it.
     fn on_wheel(&mut self, wi: usize, sx: i32, sy: i32, delta: i16) {
         let w = &mut self.windows[wi];
-        if !w.layout.vertical {
-            return;
-        }
         let mut pt = POINT { x: sx, y: sy };
         unsafe {
             let _ = ScreenToClient(w.hwnd, &mut pt);
         }
         let s = w.layout.scale;
+        if !w.layout.vertical {
+            // Top tabs that don't all fit: the wheel moves along them, a tab at a time.
+            if w.layout.all_tabs.is_empty() || pt.y as f32 / s >= w.layout.tab_row {
+                return;
+            }
+            let first = w.layout.strip_first;
+            let next = if delta > 0 { first.saturating_sub(1) } else { first + 1 };
+            if next != first {
+                w.strip_first = next;
+                self.layout(wi);
+                self.windows[wi].invalidate();
+            }
+            return;
+        }
         if !w.layout.side_list.contains(pt.x as f32 / s, pt.y as f32 / s) {
             return;
         }
@@ -1488,11 +1544,20 @@ impl App {
         }
     }
 
-    /// Scrolls the vertical tab list so the active tab is in view.
+    /// Scrolls the tab list (side or top) so the active tab is in view.
     pub fn reveal_active_tab(&mut self, wi: usize) {
         let w = &mut self.windows[wi];
         let l = &w.layout;
         if !l.vertical {
+            let pinned = w.tabs.iter().filter(|t| t.pinned).count();
+            if l.all_tabs.is_empty() || w.active < pinned {
+                return;
+            }
+            let a = w.active - pinned;
+            let (first, shown) = (l.strip_first, l.strip_shown.max(1));
+            let next = if a < first { a } else if a >= first + shown { a + 1 - shown } else { return };
+            w.strip_first = next;
+            self.layout(wi);
             return;
         }
         let Some(r) = l.tabs.get(w.active) else { return };
@@ -1507,6 +1572,36 @@ impl App {
         }
         w.side_scroll = scroll.max(0.0);
         self.layout(wi);
+    }
+
+    /// The "all tabs" button: every tab in this window, to jump to one.
+    fn all_tabs_menu(&mut self, wi: usize) {
+        let w = &self.windows[wi];
+        let hwnd = w.hwnd;
+        let r = w.layout.all_tabs;
+        let (sx, sy) = client_to_screen(hwnd, r.l, r.b + 2.0, w.layout.scale);
+        let items: Vec<MenuItem> = w
+            .tabs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let mut title: String = t.display_title().chars().take(60).collect();
+                if title.is_empty() {
+                    title = "New tab".into();
+                }
+                MenuItem { checked: i == w.active, ..MenuItem::new(i as u32 + 1, &title.replace('&', "&&")) }
+            })
+            .collect();
+        let ids: Vec<u64> = w.tabs.iter().map(|t| t.id).collect();
+        after(move || {
+            let choice = popup_menu(hwnd, &items, sx, sy) as usize;
+            let Some(&id) = choice.checked_sub(1).and_then(|i| ids.get(i)) else { return };
+            dispatch(move |app| {
+                if let Some((wi, ti)) = app.find_tab(id) {
+                    app.activate_tab(wi, ti);
+                }
+            });
+        });
     }
 
     fn show_main_menu(&mut self, wi: usize) {

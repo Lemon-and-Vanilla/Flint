@@ -432,6 +432,7 @@ pub mod glyph {
     pub const VOLUME: char = '\u{E767}';
     pub const MUTE: char = '\u{E74F}';
     pub const STAR: char = '\u{E734}';
+    pub const CHEVRON_DOWN: char = '\u{E70D}';
     pub const STAR_FILL: char = '\u{E735}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const CHROME_MINIMIZE: char = '\u{E921}';

@@ -471,6 +471,7 @@ impl App {
                 let wi = self.windows.len() - 1;
                 self.layout(wi);
                 window::show(hwnd, placement);
+                self.reveal_active_tab(wi);
                 self.last_active_window = hwnd;
                 if self.env.is_some() {
                     let ti = self.windows[wi].active;

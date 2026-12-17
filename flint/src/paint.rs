@@ -99,6 +99,9 @@ impl App {
                 let row_bottom = l.tab_row;
                 for (i, tab) in w.tabs.iter().enumerate() {
                     let r = l.tabs[i];
+                    if r.is_empty() {
+                        continue; // scrolled out of view
+                    }
                     let active = i == w.active;
                     let hovered = matches!(w.hover, Hit::Tab(h) | Hit::TabClose(h) if h == i);
                     if active {
@@ -150,6 +153,12 @@ impl App {
                     p.round(l.new_tab, 6.0, t.hover);
                 }
                 p.icon(glyph::ADD, l.new_tab, text, true);
+                if !l.all_tabs.is_empty() {
+                    if w.hover == Hit::AllTabs {
+                        p.round(l.all_tabs, 6.0, t.hover);
+                    }
+                    p.icon(glyph::CHEVRON_DOWN, l.all_tabs.inset(4.0, 4.0), text, true);
+                }
             } else {
                 // Tabs in a sidebar down the left.
                 let st = l.side_toggle;
