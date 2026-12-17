@@ -20,7 +20,7 @@ pub struct Favicons {
 }
 
 /// File name for a site's icon: the host (and port), with characters Windows can't use
-/// replaced ("homeserver:2283" is saved as homeserver_2283.png).
+/// replaced ("myserver:2283" is saved as myserver_2283.png).
 pub fn file_for(dir: &Path, host: &str) -> PathBuf {
     let safe: String = host.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
     dir.join(format!("{safe}.png"))

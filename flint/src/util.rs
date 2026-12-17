@@ -172,7 +172,7 @@ pub fn looks_like_url(s: &str) -> bool {
     // "word.tld" or "word.tld/path"; avoid treating "3.5" or "e.g." as URLs.
     let host_port = s.split(['/', '?', '#']).next().unwrap_or("");
     let (host, port) = host_port.split_once(':').unwrap_or((host_port, ""));
-    // "homeserver:2283": a machine name with a port number.
+    // "myserver:2283": a machine name with a port number.
     if !port.is_empty()
         && port.len() <= 5
         && port.bytes().all(|b| b.is_ascii_digit())
@@ -190,7 +190,7 @@ pub fn looks_like_url(s: &str) -> bool {
     is_ip || (tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic()))
 }
 
-/// An address on the home network: a bare machine name ("homeserver"), a ".local"
+/// An address on the home network: a bare machine name ("myserver"), a ".local"
 /// or ".lan" name, or a private IPv4 address (192.168.x.x, 10.x.x.x, 172.16-31.x.x).
 fn is_home_network(s: &str) -> bool {
     let host = s.split(['/', '?', '#', ':']).next().unwrap_or("").to_ascii_lowercase();
@@ -241,7 +241,7 @@ pub fn strip_scheme(url: &str) -> &str {
 
 /// Which saved site icon a page uses: its host, plus the port when the address names
 /// one, since different ports on one machine are usually different apps
-/// ("homeserver:2283" and "homeserver:8080").
+/// ("myserver:2283" and "myserver:8080").
 pub fn icon_key(url: &str) -> Option<String> {
     let host = host_of(url)?;
     let rest = url.split_once("://")?.1;
@@ -321,9 +321,9 @@ mod tests {
 
     #[test]
     fn icon_keys() {
-        assert_eq!(icon_key("http://homeserver/").as_deref(), Some("homeserver"));
-        assert_eq!(icon_key("http://homeserver:2283/auth/login").as_deref(), Some("homeserver:2283"));
-        assert_eq!(icon_key("http://homeserver:8080/").as_deref(), Some("homeserver:8080"));
+        assert_eq!(icon_key("http://myserver/").as_deref(), Some("myserver"));
+        assert_eq!(icon_key("http://myserver:2283/auth/login").as_deref(), Some("myserver:2283"));
+        assert_eq!(icon_key("http://myserver:8080/").as_deref(), Some("myserver:8080"));
         assert_eq!(icon_key("https://www.github.com/x").as_deref(), Some("github.com"));
         assert_eq!(icon_key("https://example.com:443/").as_deref(), Some("example.com"));
         assert_eq!(icon_key("http://user:pw@nas:5000/").as_deref(), Some("nas:5000"));
@@ -342,7 +342,7 @@ mod tests {
         assert_eq!(input_to_url("192.168.1.1"), "http://192.168.1.1");
         assert_eq!(input_to_url("10.0.0.5:8080/admin"), "http://10.0.0.5:8080/admin");
         assert_eq!(input_to_url("8.8.8.8"), "https://8.8.8.8");
-        assert_eq!(input_to_url("homeserver:2283"), "http://homeserver:2283");
+        assert_eq!(input_to_url("myserver:2283"), "http://myserver:2283");
         assert_eq!(input_to_url("nas.local"), "http://nas.local");
         assert_eq!(input_to_url("ratio 16:9"), "https://www.google.com/search?q=ratio+16%3A9");
         assert_eq!(input_to_url(r"C:\Users\me\My Page#1.html"), "file:///C:/Users/me/My%20Page%231.html");

@@ -24,7 +24,7 @@
   with **Share report**, which opens an email with the report filled in and copies the
   full text. Nothing is sent automatically. Set `FLINT_TEST_CRASH=1` to test it.
 - **Bookmark icons**: icons are now kept per site *and port*. Different apps on one
-  machine (homeserver, homeserver:2283, homeserver:8080) each keep their own icon.
+  machine (myserver, myserver:2283, myserver:8080) each keep their own icon.
 
 ## Checked
 - Sandbox install (fake AppData folder): ~1 s, ad blocker installs on first start,
