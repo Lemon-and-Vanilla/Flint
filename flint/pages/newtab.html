@@ -1,0 +1,100 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>New tab</title><!--COMMON-->
+<style>
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; align-items: center; user-select: none; }
+  .wrap { width: min(640px, calc(100% - 40px)); margin-top: max(48px, 16vh); display: flex; flex-direction: column; align-items: center; }
+  .clock { font: 300 64px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+  .date { color: var(--dim); font-size: 15px; margin: 8px 0 28px; }
+  .ask {
+    width: 100%; display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 18px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 23px; cursor: text;
+    color: var(--dim); font-size: 15px; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .ask:hover { border-color: var(--field-line); }
+  .tiles { display: grid; grid-template-columns: repeat(4, 112px); gap: 12px; margin-top: 34px; justify-content: center; }
+  .tile {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px;
+    width: 112px; padding: 16px 8px 12px; border-radius: 10px; text-decoration: none; color: var(--text);
+  }
+  .tile:hover, .tile:focus-visible { background: var(--hover); outline: none; }
+  .tile .icon {
+    width: 48px; height: 48px; border-radius: 50%; background: var(--card); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center; font: 600 20px/1 "Segoe UI", sans-serif; color: var(--accent);
+  }
+  .tile .icon img { width: 24px; height: 24px; }
+  .tile .name { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .remove {
+    position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: var(--dim); font: 10px/24px "Segoe Fluent Icons", "Segoe MDL2 Assets"; opacity: 0;
+  }
+  .tile:hover .remove, .tile .remove:focus-visible { opacity: 1; }
+  .tile .remove:hover { background: var(--hover); color: var(--text); }
+  .note { margin-top: 34px; max-width: 460px; text-align: center; color: var(--dim); }
+  .note b { color: var(--text); font-weight: 600; display: block; margin-bottom: 4px; }
+  .restore { margin-top: 14px; font-size: 12.5px; }
+  .links { margin: auto 0 22px; padding-top: 30px; font-size: 12.5px; display: flex; gap: 18px; }
+  .links a { color: var(--dim); text-decoration: none; }
+  .links a:hover { color: var(--text); text-decoration: underline; }
+  @media (max-width: 560px) { .tiles { grid-template-columns: repeat(2, 112px); } .clock { font-size: 48px; } }
+</style>
+</head><body>
+<div class="wrap">
+  <div class="clock" id="clock"></div>
+  <div class="date" id="date"></div>
+  <div class="ask" id="search" role="button" tabindex="0"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5"/><path d="M10.2 10.2 15 15" stroke-linecap="round"/></svg><span id="cue">Search or type a URL</span></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="note" id="private" hidden><b>Private window</b>Flint forgets the sites you visit here, and their cookies, when you close this window.</div>
+  <div class="restore" id="restore" hidden><a href="#" id="restore_link">Show removed sites again</a></div>
+</div>
+<div class="links"><a href="flint://history">History</a><a href="flint://bookmarks">Bookmarks</a><a href="flint://settings">Settings</a></div>
+<script>
+const clock = $('#clock'), date = $('#date');
+const tick = () => {
+  const now = new Date();
+  clock.textContent = now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  date.textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  // Wake once a minute, on the minute: nothing runs in between.
+  setTimeout(tick, 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 50);
+};
+tick();
+
+// The box is a shortcut to the address bar, which does the searching (with suggestions).
+const toBar = (text) => flint.call('focus', { text: text || '' });
+$('#search').addEventListener('click', () => toBar());
+$('#search').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toBar(); } });
+// Typing anywhere on the page goes to the address bar too.
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey || e.key.length !== 1 || e.key === ' ') return;
+  e.preventDefault();
+  toBar(e.key);
+});
+
+const tile = (s) => {
+  const icon = el('span', { class: 'icon' });
+  const letter = () => { icon.textContent = (s.name.match(/[\p{L}\p{N}]/u) || s.host.match(/[a-z0-9]/i) || ['?'])[0].toUpperCase(); };
+  const img = el('img', { alt: '', src: 'flint://favicon/' + encodeURIComponent(new URL(s.url).host) });
+  img.onerror = () => { img.remove(); letter(); };
+  icon.append(img);
+  const a = el('a', { class: 'tile', href: s.url, title: s.title || s.name },
+    icon, el('span', { class: 'name', text: s.name }),
+    el('button', { class: 'remove', title: 'Don’t show this site', 'aria-label': 'Don’t show ' + s.name, text: '',
+      onclick: async (e) => { e.preventDefault(); e.stopPropagation(); await flint.call('hide', { host: s.host }); load(); } }));
+  return a;
+};
+
+async function load() {
+  const d = await flint.call('data');
+  if (!d) return;
+  $('#cue').textContent = 'Search ' + d.engine + ' or type a URL';
+  $('#private').hidden = !d.private;
+  const tiles = $('#tiles');
+  tiles.replaceChildren(...d.sites.map(tile));
+  tiles.hidden = !d.sites.length;
+  $('#restore').hidden = !d.hidden;
+}
+$('#restore_link').addEventListener('click', async (e) => { e.preventDefault(); await flint.call('unhide'); load(); });
+flint.onEvent(() => load());
+load();
+</script>
+</body></html>

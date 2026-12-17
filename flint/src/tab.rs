@@ -568,6 +568,7 @@ impl App {
         } else if private {
             self.blocker_on_private_view(&webview);
             self.extensions_on_private_view(&webview);
+            self.want_new_tab_page(wi, ti);
             self.flush_pending_navigation(id);
         } else {
             self.blocker_on_first_view(&webview);
@@ -575,6 +576,7 @@ impl App {
                 self.extensions.synced = true;
                 self.extensions_on_first_view(&webview);
             }
+            self.want_new_tab_page(wi, ti);
             self.flush_pending_navigation(id);
         }
         if is_active {
@@ -583,6 +585,15 @@ impl App {
             } else if !self.windows[wi].omnibox.focused {
                 self.focus_page(wi);
             }
+        }
+    }
+
+    /// An empty tab with nowhere to go shows the new tab page (if it's turned on).
+    fn want_new_tab_page(&mut self, wi: usize, ti: usize) {
+        let on = self.settings.new_tab_page;
+        let tab = &mut self.windows[wi].tabs[ti];
+        if on && tab.pending_nav.is_none() && is_blank(&tab.url) {
+            tab.pending_nav = Some(crate::util::NEW_TAB.to_string());
         }
     }
 

@@ -58,6 +58,7 @@
   <div class="row"><div class="grow">Size of tabs and toolbar<div class="sub">Compact gives pages a little more room.</div></div>
     <div class="seg" id="density"><button data-v="comfortable">Comfortable</button><button data-v="compact">Compact</button></div></div>
   <div class="row"><label for="show_bookmarks_bar">Show bookmarks bar <span class="dim small">(Ctrl+Shift+B)</span></label><input type="checkbox" class="switch" id="show_bookmarks_bar"></div>
+  <div class="row"><label for="new_tab_page">Show the new tab page<div class="sub">A clock and your most visited sites when you open a new tab. Off: a blank page.</div></label><input type="checkbox" class="switch" id="new_tab_page"></div>
 </div>
 
 <h2>Toolbar buttons</h2>
@@ -134,7 +135,7 @@ const load = async () => {
   const engine = $('#engine');
   engine.replaceChildren(...s.engines.map((e) => el('option', { value: e.id, text: e.name })));
   engine.value = s.search_engine;
-  for (const k of ['show_bookmarks_bar', 'restore_session', 'popups_need_click', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill']) $('#' + k).checked = s[k];
+  for (const k of ['show_bookmarks_bar', 'new_tab_page', 'restore_session', 'popups_need_click', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill']) $('#' + k).checked = s[k];
   for (const k of ['suspend_minutes', 'discard_minutes']) {
     const sel = $('#' + k);
     if (![...sel.options].some((o) => o.value == s[k])) sel.append(el('option', { value: s[k], text: s[k] + ' minutes' }));
@@ -195,7 +196,7 @@ const load = async () => {
 for (const k of ['tab_layout', 'theme_mode', 'density'])
   for (const b of $('#' + k).children) b.onclick = () => set(k, b.dataset.v);
 $('#engine').onchange = (e) => set('search_engine', e.target.value);
-for (const k of ['show_bookmarks_bar', 'restore_session', 'popups_need_click', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill'])
+for (const k of ['show_bookmarks_bar', 'new_tab_page', 'restore_session', 'popups_need_click', 'offer_save_passwords', 'autofill_passwords', 'hello_before_fill'])
   $('#' + k).onchange = (e) => set(k, e.target.checked);
 for (const k of ['suspend_minutes', 'discard_minutes'])
   $('#' + k).onchange = (e) => set(k, Number(e.target.value));

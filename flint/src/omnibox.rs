@@ -348,6 +348,17 @@ impl App {
         w.invalidate();
     }
 
+    /// Puts `text` in the address bar as if it was typed there (a key pressed on the
+    /// new tab page), with suggestions.
+    pub fn type_into_omnibox(&mut self, wi: usize, text: &str) {
+        self.focus_omnibox(wi, false);
+        let edit = self.windows[wi].edit;
+        set_text(edit, text);
+        let end = utf16_len(text) as isize;
+        set_selection(edit, end, end);
+        self.omnibox_changed(wi, false);
+    }
+
     fn omnibox_focus_changed(&mut self, wi: usize, focused: bool) {
         let w = &mut self.windows[wi];
         w.omnibox.focused = focused;

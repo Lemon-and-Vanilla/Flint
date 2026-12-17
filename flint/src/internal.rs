@@ -51,6 +51,7 @@ pub fn title_of(url: &str) -> Option<&'static str> {
         "passwords" => "Passwords",
         "extensions" => "Extensions",
         "welcome" => "Welcome to Flint",
+        "newtab" => "New tab",
         _ => return None,
     })
 }
@@ -63,6 +64,7 @@ fn page_html(name: &str) -> Option<&'static str> {
         "passwords" => include_str!("../pages/passwords.html"),
         "extensions" => include_str!("../pages/extensions.html"),
         "welcome" => include_str!("../pages/welcome.html"),
+        "newtab" => include_str!("../pages/newtab.html"),
         _ => return None,
     })
 }
@@ -164,6 +166,7 @@ impl App {
                 "bookmarks" => self.bookmarks_page(tab_id, &cmd, &args),
                 "passwords" => self.passwords_page(tab_id, &cmd, &args, id.clone()),
                 "extensions" => self.extensions_page(tab_id, &cmd, &args),
+                "newtab" => self.newtab_page(tab_id, &cmd, &args),
                 _ => None,
             };
             if let Some(data) = reply {

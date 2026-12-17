@@ -277,8 +277,13 @@ pub fn is_web_url(url: &str) -> bool {
     url.starts_with("http://") || url.starts_with("https://")
 }
 
+/// The address of Flint's new tab page.
+pub const NEW_TAB: &str = "flint://newtab/";
+
+/// An empty tab: a blank page, or Flint's new tab page (which counts as empty
+/// everywhere: no address shown, not kept as a closed tab, focus in the address bar).
 pub fn is_blank(url: &str) -> bool {
-    url.is_empty() || url == "about:blank"
+    url.is_empty() || url == "about:blank" || url == NEW_TAB || url == "flint://newtab"
 }
 
 pub fn hash_str(s: &str) -> u64 {

@@ -46,6 +46,10 @@ pub struct Settings {
     pub density: String,
     /// Toolbar buttons turned off in Settings (see TOOLBAR_BUTTONS).
     pub hidden_buttons: Vec<String>,
+    /// New tabs show Flint's page (clock, most visited sites) rather than a blank one.
+    pub new_tab_page: bool,
+    /// Sites removed from the new tab page's most visited list.
+    pub new_tab_hidden: Vec<String>,
     #[serde(skip)]
     path: PathBuf,
     /// The file exists but couldn't be read (locked by antivirus or a sync app):
@@ -76,6 +80,8 @@ impl Default for Settings {
             accent: String::new(),
             density: "comfortable".into(),
             hidden_buttons: Vec::new(),
+            new_tab_page: true,
+            new_tab_hidden: Vec::new(),
             path: PathBuf::new(),
             frozen: false,
             first_run: false,

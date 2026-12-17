@@ -59,6 +59,7 @@ impl App {
             "discard_minutes": s.discard_minutes,
             "offer_save_passwords": s.offer_save_passwords,
             "popups_need_click": s.popups_need_click,
+            "new_tab_page": s.new_tab_page,
             "autofill_passwords": s.autofill_passwords,
             "hello_before_fill": s.hello_before_fill,
             "tab_layout": s.tab_layout,
@@ -158,6 +159,7 @@ impl App {
             ("discard_minutes", _, Some(v)) => s.discard_minutes = v,
             ("offer_save_passwords", Some(v), _) => s.offer_save_passwords = v,
             ("popups_need_click", Some(v), _) => s.popups_need_click = v,
+            ("new_tab_page", Some(v), _) => s.new_tab_page = v,
             ("autofill_passwords", Some(v), _) => s.autofill_passwords = v,
             ("hello_before_fill", Some(v), _) => s.hello_before_fill = v,
             _ => return false,
@@ -388,6 +390,51 @@ impl App {
                     Ok(()) => None,
                     Err(e) => Some(json!({ "ok": false, "error": e.to_string() })),
                 }
+            }
+            _ => None,
+        }
+    }
+
+    /// The new tab page: most visited sites, and handing typing to the address bar.
+    pub fn newtab_page(&mut self, tab_id: u64, cmd: &str, args: &Value) -> Option<Value> {
+        let (wi, ti) = self.find_tab(tab_id)?;
+        let private = self.windows[wi].private;
+        match cmd {
+            "data" => {
+                let engine = crate::util::search_engine_name();
+                // A private window doesn't show where you usually go.
+                let hidden = self.settings.new_tab_hidden.clone();
+                let sites = if private { Vec::new() } else { self.history().map(|h| h.top_sites(8, &hidden)).unwrap_or_default() };
+                Some(json!({
+                    "private": private,
+                    "engine": engine,
+                    "sites": sites.iter().map(|(host, url, name)| json!({"host": host, "url": url, "name": name})).collect::<Vec<_>>(),
+                    "hidden": !private && !hidden.is_empty(),
+                }))
+            }
+            "hide" => {
+                let host = str_arg(args, "host").to_string();
+                if !host.is_empty() && !self.settings.new_tab_hidden.contains(&host) {
+                    self.settings.new_tab_hidden.push(host);
+                    self.settings.save();
+                }
+                Some(json!({ "ok": true }))
+            }
+            "unhide" => {
+                self.settings.new_tab_hidden.clear();
+                self.settings.save();
+                Some(json!({ "ok": true }))
+            }
+            "focus" => {
+                if self.windows[wi].active == ti {
+                    let text = str_arg(args, "text").chars().take(1).collect::<String>();
+                    if text.is_empty() {
+                        self.focus_omnibox(wi, true);
+                    } else {
+                        self.type_into_omnibox(wi, &text);
+                    }
+                }
+                None
             }
             _ => None,
         }

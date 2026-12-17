@@ -116,6 +116,57 @@ impl History {
         r.is_ok()
     }
 
+    /// The sites visited most, for the new tab page: one per site, scored by visits
+    /// (typed ones count double) and faded over a few weeks, so old habits drop off.
+    /// Skips sites in `hidden`. Returns (host, the site's home page, name).
+    pub fn top_sites(&self, limit: usize, hidden: &[String]) -> Vec<(String, String, String)> {
+        let since = now_secs() - 90 * 86400;
+        let Ok(mut stmt) = self.db.prepare_cached(
+            "SELECT url, title, visit_count, typed_count, last_visit FROM urls
+             WHERE last_visit > ?1 ORDER BY last_visit DESC LIMIT 5000",
+        ) else {
+            return Vec::new();
+        };
+        let rows: Vec<(String, String, i64, i64, i64)> = stmt
+            .query_map(params![since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
+        let now = now_secs();
+        // host -> (score, best single page's score, its origin, title of the home page)
+        let mut sites: std::collections::HashMap<String, (f64, f64, String, String)> = std::collections::HashMap::new();
+        for (url, title, visits, typed, last) in &rows {
+            let Some(host) = crate::util::host_of(url) else { continue };
+            if hidden.iter().any(|h| *h == host) {
+                continue;
+            }
+            let days = (now - last).max(0) as f64 / 86400.0;
+            let score = (*visits + *typed) as f64 / (1.0 + days / 14.0);
+            let e = sites.entry(host).or_insert((0.0, -1.0, String::new(), String::new()));
+            e.0 += score;
+            if score > e.1 {
+                // Link to the site as it was visited ("www." or not, its port).
+                let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+                let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+                let authority = authority.rsplit_once('@').map_or(authority, |(_, a)| a);
+                e.1 = score;
+                e.2 = format!("{scheme}://{authority}/");
+            }
+            let path = strip_scheme(url).split_once('/').map_or("", |(_, p)| p);
+            if path.is_empty() && !title.is_empty() {
+                e.3 = title.clone();
+            }
+        }
+        let mut list: Vec<_> = sites.into_iter().collect();
+        list.sort_by(|a, b| b.1.0.total_cmp(&a.1.0).then_with(|| a.0.cmp(&b.0)));
+        list.truncate(limit);
+        list.into_iter()
+            .map(|(host, (_, _, home, title))| {
+                let name = site_name(&title).unwrap_or_else(|| host.clone());
+                (host, home, name)
+            })
+            .collect()
+    }
+
     pub fn delete(&self, url: &str) {
         self.last_search.take();
         let _ = self.db.execute("DELETE FROM urls WHERE url = ?1", params![url]);
@@ -198,6 +249,24 @@ impl History {
     }
 }
 
+/// A short name for a site from its home page's title: "(3) Home - Example" ->
+/// "Example". Page titles usually end with the site's name after a dash or bar.
+fn site_name(title: &str) -> Option<String> {
+    let mut t = title.trim();
+    // A count of unread things in front: "(3) Inbox".
+    if let Some(rest) = t.strip_prefix('(').and_then(|r| r.split_once(") ")) {
+        if rest.0.chars().all(|c| c.is_ascii_digit() || c == '+') {
+            t = rest.1.trim();
+        }
+    }
+    let last = [" - ", " | ", " \u{2013} ", " \u{2014} ", " \u{b7} ", " : "]
+        .iter()
+        .filter_map(|sep| t.rsplit_once(sep).map(|(_, l)| l.trim()))
+        .min_by_key(|l| l.len())
+        .unwrap_or(t);
+    (!last.is_empty() && last.chars().count() <= 24).then(|| last.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +312,37 @@ mod tests {
         assert_eq!(h.suggest("exa", 10).len(), 2, "a new visit clears the reused result");
         h.delete("https://example.com/");
         assert_eq!(h.suggest("exa", 10).len(), 1, "a delete clears it too");
+        drop(h);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn site_names_are_short() {
+        assert_eq!(site_name("(1) Home - Roblox").as_deref(), Some("Roblox"));
+        assert_eq!(site_name("YouTube").as_deref(), Some("YouTube"));
+        assert_eq!(site_name("Inbox | Mail | Example Corp").as_deref(), Some("Example Corp"));
+        assert_eq!(site_name(""), None);
+        assert_eq!(site_name("A very long home page title with no separator in it"), None);
+    }
+
+    #[test]
+    fn top_sites_groups_by_site_and_skips_hidden() {
+        let (dir, h) = temp_db("top");
+        for _ in 0..3 {
+            h.record_visit("https://www.news.example/story/1", "Story", false);
+            h.record_visit("https://www.news.example/story/2", "Story 2", false);
+        }
+        h.record_visit("https://www.news.example/", "News", false);
+        h.record_visit("https://mail.example/inbox", "Inbox", true);
+        h.record_visit("https://rare.example/", "Rare", false);
+        let top = h.top_sites(8, &[]);
+        assert_eq!(top[0], ("news.example".to_string(), "https://www.news.example/".to_string(), "News".to_string()));
+        assert_eq!(top[1].0, "mail.example", "a typed visit counts double");
+        assert_eq!(top[1].2, "mail.example", "no home page title: the site's name");
+        assert_eq!(top.len(), 3);
+        let top = h.top_sites(8, &["news.example".to_string()]);
+        assert!(top.iter().all(|t| t.0 != "news.example"));
+        assert_eq!(h.top_sites(1, &[]).len(), 1);
         drop(h);
         let _ = std::fs::remove_dir_all(dir);
     }

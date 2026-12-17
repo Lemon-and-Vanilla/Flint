@@ -1,3 +1,14 @@
+# New tab page (Dec 17, 2026)
+
+New tabs show flint://newtab: a clock, a box that hands typing to the address bar,
+and the eight sites you visit most (one per site, faded over a few weeks; never in
+private windows). Hover a site for an x to remove it; "Show removed sites again"
+brings them back. Settings > Appearance > "Show the new tab page" turns it off for
+a blank page. The page counts as an empty tab everywhere (util::is_blank).
+Checked in a test copy: shows on start and after restore, typing on the page goes
+to the address bar, remove/restore saved, switch off gives about:blank. Not driven
+by hand: a private window (no shortcut can be sent from Claude's shell).
+
 # Ten ideas built (Dec 17, 2026)
 
 All ten ideas from the ponder review below, plus your three decisions, are built,
