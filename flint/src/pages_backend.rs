@@ -198,7 +198,11 @@ impl App {
                 // Clearing site data is asynchronous: answer when the engine is done.
                 let profile = self.tab_mut(tab_id).and_then(|t| t.view.as_ref()).and_then(|v| unsafe {
                     v.webview.cast::<ICoreWebView2_13>().ok()?.Profile().ok()?.cast::<ICoreWebView2Profile2>().ok()
-                })?;
+                });
+                // Without an answer the page would say "Clearing…" forever.
+                let Some(profile) = profile else {
+                    return Some(json!({ "ok": false, "error": "The browser engine isn't ready. Try again in a moment." }));
+                };
                 let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
                     let ok = r.is_ok();
                     let id = id.clone();
