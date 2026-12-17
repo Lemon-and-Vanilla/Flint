@@ -830,14 +830,21 @@ impl App {
         let tab = &mut self.windows[wi].tabs[ti];
         let Some(view) = &tab.view else { return };
         let title = read_string(|p| unsafe { view.webview.DocumentTitle(p) });
+        // The page the title belongs to: during a navigation tab.url already holds the
+        // next address, and a late title from the old page mustn't be filed under it.
+        let page = shown_url(view);
         // Pages without a <title> report their URL; show that as no title.
-        let title = if title == tab.url || title.starts_with("about:") { String::new() } else { title };
+        let mut title = if title == tab.url || title == page || title.starts_with("about:") { String::new() } else { title };
+        // A page can set an enormous title; keep what fits in any tab or window caption.
+        if let Some((cut, _)) = title.char_indices().nth(500) {
+            title.truncate(cut);
+        }
         if title == tab.title {
             // Nothing changed: skip the history write, the redraw and the session save.
             return;
         }
         tab.title = title;
-        let (url, title) = (tab.url.clone(), tab.title.clone());
+        let (url, title) = (page, tab.title.clone());
         if is_web_url(&url) && !title.is_empty() && !self.windows[wi].private {
             if let Some(h) = self.history() {
                 h.update_title(&url, &title);
