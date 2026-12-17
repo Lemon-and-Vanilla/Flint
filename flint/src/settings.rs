@@ -45,6 +45,10 @@ pub struct Settings {
     pub hidden_buttons: Vec<String>,
     #[serde(skip)]
     path: PathBuf,
+    /// The file exists but couldn't be read (locked by antivirus or a sync app):
+    /// don't save over it this time.
+    #[serde(skip)]
+    frozen: bool,
 }
 
 impl Default for Settings {
@@ -66,6 +70,7 @@ impl Default for Settings {
             density: "comfortable".into(),
             hidden_buttons: Vec::new(),
             path: PathBuf::new(),
+            frozen: false,
         }
     }
 }
@@ -100,8 +105,19 @@ impl Settings {
 
     pub fn load(data_dir: &Path) -> Settings {
         let path = data_dir.join("settings.json");
-        let mut s: Settings =
-            std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let read = crate::util::read_saved(&path);
+        if let Err(e) = &read {
+            crate::log!("settings: file could not be read ({e}); changes won't be saved this time");
+        }
+        let mut s: Settings = match &read {
+            Ok(Some(t)) => serde_json::from_slice(t).unwrap_or_else(|e| {
+                crate::log!("settings: unreadable file kept as settings.json.bad: {e}");
+                let _ = std::fs::copy(&path, data_dir.join("settings.json.bad"));
+                Settings::default()
+            }),
+            _ => Settings::default(),
+        };
+        s.frozen = read.is_err();
         s.path = path;
         s.apply();
         s
@@ -109,6 +125,9 @@ impl Settings {
 
     pub fn save(&self) {
         self.apply();
+        if self.frozen {
+            return;
+        }
         let Ok(text) = serde_json::to_string_pretty(self) else { return };
         crate::util::write_atomic(&self.path, text.as_bytes());
     }
@@ -118,5 +137,22 @@ impl Settings {
         let (_, name, template) =
             SEARCH_ENGINES.iter().find(|(id, _, _)| *id == self.search_engine).unwrap_or(&SEARCH_ENGINES[0]);
         crate::util::set_search_engine(name, template);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn a_broken_settings_file_is_kept_aside() {
+        let dir = std::env::temp_dir().join(format!("flint-settings-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), "{ not json").unwrap();
+        let s = Settings::load(&dir);
+        assert!(!s.frozen, "a corrupt file is replaced, after keeping a copy");
+        assert_eq!(std::fs::read_to_string(dir.join("settings.json.bad")).unwrap(), "{ not json");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
