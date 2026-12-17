@@ -514,12 +514,14 @@ impl App {
         }
         for (i, e) in list.iter().enumerate() {
             let active = Extensions::active_in(e, private);
+            // "&" in a menu marks a shortcut letter; double it to show the name as is.
+            let name = e.name.replace('&', "&&");
             let label = if !e.enabled {
-                format!("{} (off)", e.name)
+                format!("{name} (off)")
             } else if !active {
-                format!("{} (not in private windows)", e.name)
+                format!("{name} (not in private windows)")
             } else {
-                e.name.clone()
+                name
             };
             items.push(MenuItem { enabled: active, ..MenuItem::new(1000 + i as u32, &label) });
         }
@@ -528,7 +530,7 @@ impl App {
             let pins = list
                 .iter()
                 .enumerate()
-                .map(|(i, e)| MenuItem { checked: e.pinned, ..MenuItem::new(2000 + i as u32, &e.name) })
+                .map(|(i, e)| MenuItem { checked: e.pinned, ..MenuItem::new(2000 + i as u32, &e.name.replace('&', "&&")) })
                 .collect();
             items.push(MenuItem { children: pins, ..MenuItem::new(3, "Pin to toolbar") });
         }
@@ -566,7 +568,7 @@ impl App {
         let Some(e) = self.extensions.get(&id).cloned() else { return };
         let hwnd = w.hwnd;
         let (sx, sy) = client_to_screen(hwnd, x, y, w.layout.scale);
-        let mut items = vec![MenuItem::new(1, &format!("Open {}", e.name)), MenuItem::separator()];
+        let mut items = vec![MenuItem::new(1, &format!("Open {}", e.name.replace('&', "&&"))), MenuItem::separator()];
         if e.options.is_some() {
             items.push(MenuItem::new(2, "Options"));
         }
