@@ -699,23 +699,7 @@ impl BrowserWindow {
                 None,
             )?;
             if placement.is_none() {
-                // Default size: 75% of the work area, centred.
-                let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
-                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-                if GetMonitorInfoW(monitor, &mut mi).as_bool() {
-                    let wa = mi.rcWork;
-                    let (ww, wh) = (wa.right - wa.left, wa.bottom - wa.top);
-                    let (nw, nh) = (ww * 3 / 4, wh * 4 / 5);
-                    let _ = SetWindowPos(
-                        hwnd,
-                        None,
-                        wa.left + (ww - nw) / 2,
-                        wa.top + (wh - nh) / 2,
-                        nw,
-                        nh,
-                        SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
+                center_default(hwnd);
             }
             let dpi = GetDpiForWindow(hwnd).max(96);
             let mica = apply_frame(hwnd, &app.theme);
@@ -903,6 +887,28 @@ fn is_windows_11_22h2() -> bool {
     s.trim().parse::<u32>().map(|b| b >= 22621).unwrap_or(false)
 }
 
+/// Default size: 75% of the work area of the window's monitor (or the main one), centred.
+fn center_default(hwnd: HWND) {
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY);
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if GetMonitorInfoW(monitor, &mut mi).as_bool() {
+            let wa = mi.rcWork;
+            let (ww, wh) = (wa.right - wa.left, wa.bottom - wa.top);
+            let (nw, nh) = (ww * 3 / 4, wh * 4 / 5);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                wa.left + (ww - nw) / 2,
+                wa.top + (wh - nh) / 2,
+                nw,
+                nh,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
 pub fn show(hwnd: HWND, placement: Option<([i32; 4], bool)>) {
     unsafe {
         match placement {
@@ -919,6 +925,9 @@ pub fn show(hwnd: HWND, placement: Option<([i32; 4], bool)>) {
                 if on_screen {
                     let _ = SetWindowPlacement(hwnd, &wp);
                 } else {
+                    // Saved on a screen that's gone (a monitor unplugged): bring it back
+                    // onto the main screen instead of opening where it can't be seen.
+                    center_default(hwnd);
                     let _ = ShowWindow(hwnd, if maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
                 }
             }
