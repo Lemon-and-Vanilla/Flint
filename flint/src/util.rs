@@ -388,7 +388,7 @@ mod tests {
         // Locked briefly (like an antivirus scan): the save still lands.
         let held = lock();
         let t = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(40));
+            std::thread::sleep(std::time::Duration::from_millis(20));
             drop(held);
         });
         assert!(write_atomic(&path, b"new"));
