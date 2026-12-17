@@ -539,7 +539,16 @@ impl App {
             self.open_new_window(Vec::new());
             return;
         }
-        let wi = self.window_index(self.last_active_window).unwrap_or(self.windows.len() - 1);
+        // Links from other apps open in a normal window, never a private one
+        // (they'd leave no history, which would be surprising).
+        let wi = self
+            .window_index(self.last_active_window)
+            .filter(|&i| !self.windows[i].private)
+            .or_else(|| self.windows.iter().rposition(|w| !w.private));
+        let Some(wi) = wi else {
+            self.open_new_window(urls.iter().map(|u| crate::util::input_to_url(u)).collect());
+            return;
+        };
         for (i, u) in urls.iter().enumerate() {
             let url = crate::util::input_to_url(u);
             self.add_tab(wi, &url, None, i == 0);
