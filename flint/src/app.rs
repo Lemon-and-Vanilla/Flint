@@ -69,6 +69,14 @@ pub struct ClosedTab {
     pub title: String,
     pub window: HWND,
     pub index: usize,
+    /// When it was closed, in the order of closed tabs and windows (higher: later).
+    pub seq: u64,
+}
+
+/// A window closed while others stayed open, for "Reopen closed window".
+pub struct ClosedWindow {
+    pub window: SessionWindow,
+    pub seq: u64,
 }
 
 pub struct App {
@@ -80,6 +88,7 @@ pub struct App {
     history: Option<History>,
     history_failed: bool,
     pub closed_tabs: Vec<ClosedTab>,
+    pub closed_windows: Vec<ClosedWindow>,
     next_id: u64,
     pub blocker: Blocker,
     pub msg_hwnd: HWND,
@@ -225,6 +234,7 @@ pub fn run(cli: Cli) -> windows::core::Result<()> {
         history: None,
         history_failed: false,
         closed_tabs: Vec::new(),
+        closed_windows: Vec::new(),
         next_id: 1,
         blocker,
         msg_hwnd,
@@ -406,22 +416,7 @@ impl App {
         match saved {
             Some(s) => {
                 for w in s.windows {
-                    let tabs: Vec<Tab> = w
-                        .tabs
-                        .iter()
-                        .map(|t| {
-                            let id = self.new_id();
-                            let mut tab = Tab::new(id, &t.url);
-                            tab.title = t.title.clone();
-                            tab.pinned = t.pinned;
-                            tab
-                        })
-                        .collect();
-                    if tabs.is_empty() {
-                        continue;
-                    }
-                    let active = w.active.min(tabs.len() - 1);
-                    self.open_window(tabs, active, Some((w.rect, w.maximized)));
+                    self.open_saved_window(w);
                 }
                 if self.windows.is_empty() {
                     self.open_new_window(urls);
@@ -562,6 +557,16 @@ impl App {
             self.save_session_now();
         }
         self.close_ext_popup_of(self.windows[wi].hwnd);
+        // Closing one window of several: keep it for Ctrl+Shift+T. (The last window is
+        // kept by the session instead; private windows are never kept.)
+        if self.windows.len() > 1 && !self.windows[wi].private && !self.windows[wi].tabs.is_empty() {
+            let window = self.session_window(wi);
+            let seq = self.new_id();
+            self.closed_windows.push(ClosedWindow { window, seq });
+            if self.closed_windows.len() > 10 {
+                self.closed_windows.remove(0);
+            }
+        }
         let mut w = self.windows.remove(wi);
         self.blocker.release_bridge_for(w.hwnd);
         for tab in &mut w.tabs {
@@ -645,26 +650,52 @@ impl App {
         let windows = self
             .windows
             .iter()
-            .filter(|w| !w.private)
-            .map(|w| {
-                let (rect, maximized) = window::placement(w.hwnd, w.fullscreen.as_ref().map(|f| f.placement));
-                SessionWindow {
-                    rect,
-                    maximized,
-                    active: w.active,
-                    tabs: w
-                        .tabs
-                        .iter()
-                        .map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned })
-                        .collect(),
-                }
-            })
+            .enumerate()
+            .filter(|(_, w)| !w.private)
+            .map(|(wi, _)| self.session_window(wi))
             .collect::<Vec<_>>();
         if windows.is_empty() {
             // Only private windows are open: keep the last normal session for next time.
             return;
         }
         session::save(&self.data_dir, &SessionFile { version: 1, windows });
+    }
+
+    /// Window `wi` as saved in the session: position, tabs and the active one.
+    fn session_window(&self, wi: usize) -> SessionWindow {
+        let w = &self.windows[wi];
+        let (rect, maximized) = window::placement(w.hwnd, w.fullscreen.as_ref().map(|f| f.placement));
+        SessionWindow {
+            rect,
+            maximized,
+            active: w.active,
+            tabs: w.tabs.iter().map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned }).collect(),
+        }
+    }
+
+    /// Opens a saved window again (a closed one, or one from the session).
+    pub fn open_saved_window(&mut self, w: SessionWindow) {
+        let tabs: Vec<Tab> = w
+            .tabs
+            .iter()
+            .map(|t| {
+                let id = self.new_id();
+                let mut tab = Tab::new(id, &t.url);
+                tab.title = t.title.clone();
+                tab.pinned = t.pinned;
+                tab
+            })
+            .collect();
+        if tabs.is_empty() {
+            return;
+        }
+        let active = w.active.min(tabs.len() - 1);
+        self.open_window(tabs, active, Some((w.rect, w.maximized)));
+    }
+
+    /// Whether Ctrl+Shift+T has anything to bring back.
+    pub fn can_reopen(&self) -> bool {
+        !self.closed_tabs.is_empty() || !self.closed_windows.is_empty()
     }
 
     /// Lowers memory for hidden tabs, freezes them after a while, unloads them after longer.

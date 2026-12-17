@@ -13,7 +13,7 @@ const COMMANDS: &[(&str, &str, Cmd, &str)] = &[
     ("New tab", "Ctrl+T", Cmd::NewTab, "open"),
     ("New window", "Ctrl+N", Cmd::NewWindow, "open"),
     ("New private window", "Ctrl+Shift+N", Cmd::PrivateWindow, "incognito inprivate"),
-    ("Reopen closed tab", "Ctrl+Shift+T", Cmd::ReopenClosedTab, "undo restore"),
+    ("Reopen closed tab or window", "Ctrl+Shift+T", Cmd::ReopenClosedTab, "undo restore window"),
     ("History", "Ctrl+H", Cmd::History, "visited"),
     ("Bookmarks", "Ctrl+Shift+O", Cmd::BookmarkManager, "favorites manager organize"),
     ("Passwords", "", Cmd::Passwords, "logins keys"),

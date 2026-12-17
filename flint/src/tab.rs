@@ -307,7 +307,8 @@ impl App {
         let hwnd = self.windows[wi].hwnd;
         let mut tab = self.windows[wi].tabs.remove(ti);
         if !is_blank(&tab.url) && !self.windows[wi].private {
-            self.closed_tabs.push(ClosedTab { url: tab.url.clone(), title: tab.title.clone(), window: hwnd, index: ti });
+            let seq = self.new_id();
+            self.closed_tabs.push(ClosedTab { url: tab.url.clone(), title: tab.title.clone(), window: hwnd, index: ti, seq });
             if self.closed_tabs.len() > 25 {
                 self.closed_tabs.remove(0);
             }
@@ -342,7 +343,16 @@ impl App {
         }
     }
 
+    /// Ctrl+Shift+T: brings back whatever was closed last, a tab or a whole window.
     pub fn reopen_closed_tab(&mut self, wi: usize) {
+        let last_tab = self.closed_tabs.last().map_or(0, |t| t.seq);
+        let last_window = self.closed_windows.last().map_or(0, |w| w.seq);
+        if last_window > last_tab {
+            if let Some(closed) = self.closed_windows.pop() {
+                self.open_saved_window(closed.window);
+            }
+            return;
+        }
         let Some(closed) = self.closed_tabs.pop() else { return };
         let target = self.window_index(closed.window).unwrap_or(wi);
         let id = self.add_tab(target, &closed.url, Some(closed.index), true);

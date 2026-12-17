@@ -1395,7 +1395,7 @@ impl App {
             MenuItem::separator(),
             MenuItem::new(6, "Close tab\tCtrl+W"),
             MenuItem::new(7, "Close other tabs"),
-            MenuItem { enabled: !self.closed_tabs.is_empty(), ..MenuItem::new(8, "Reopen closed tab\tCtrl+Shift+T") },
+            MenuItem { enabled: self.can_reopen(), ..MenuItem::new(8, "Reopen closed tab\tCtrl+Shift+T") },
             MenuItem::separator(),
             MenuItem::new(9, if self.settings.vertical_tabs() { "Move tabs to the top\tCtrl+Shift+," } else { "Move tabs to the side\tCtrl+Shift+," }),
         ];
@@ -1443,7 +1443,7 @@ impl App {
         let (sx, sy) = client_to_screen(hwnd, x, y, w.layout.scale);
         let items = vec![
             MenuItem::new(1, "New tab\tCtrl+T"),
-            MenuItem { enabled: !self.closed_tabs.is_empty(), ..MenuItem::new(2, "Reopen closed tab\tCtrl+Shift+T") },
+            MenuItem { enabled: self.can_reopen(), ..MenuItem::new(2, "Reopen closed tab\tCtrl+Shift+T") },
             MenuItem::separator(),
             MenuItem::new(3, if self.settings.sidebar_collapsed { "Expand the tab list" } else { "Collapse the tab list" }),
             MenuItem::new(4, "Move tabs to the top\tCtrl+Shift+,"),
@@ -1518,7 +1518,7 @@ impl App {
             MenuItem::new(101, "New tab\tCtrl+T"),
             MenuItem::new(102, "New window\tCtrl+N"),
             MenuItem::new(117, "New private window\tCtrl+Shift+N"),
-            MenuItem { enabled: !self.closed_tabs.is_empty(), ..MenuItem::new(103, "Reopen closed tab\tCtrl+Shift+T") },
+            MenuItem { enabled: self.can_reopen(), ..MenuItem::new(103, "Reopen closed tab\tCtrl+Shift+T") },
             MenuItem::separator(),
             MenuItem {
                 enabled: self.windows[wi].tabs.get(self.windows[wi].active).is_some_and(|t| is_web_url(&t.url)),

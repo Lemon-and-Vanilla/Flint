@@ -191,6 +191,7 @@ impl App {
                         h.clear_since(since);
                     }
                     self.closed_tabs.clear();
+                    self.closed_windows.clear();
                 }
                 let mut kinds = 0;
                 if flag("cookies") {
@@ -260,6 +261,7 @@ impl App {
                     h.clear_since(0);
                 }
                 self.closed_tabs.clear();
+                self.closed_windows.clear();
                 Some(json!({ "ok": true }))
             }
             _ => None,
