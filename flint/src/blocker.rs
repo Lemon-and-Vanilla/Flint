@@ -342,6 +342,11 @@ impl App {
     }
 
     pub fn shield_off(&self, wi: usize) -> bool {
+        // Private windows always block (their own copy of the blocker); a site
+        // allowed in normal windows doesn't apply there.
+        if self.windows.get(wi).is_some_and(|w| w.private) {
+            return self.blocker.state == State::Disabled;
+        }
         self.blocker.state == State::Disabled
             || self.active_site(wi).and_then(|s| self.blocker.modes.get(&s).copied()) == Some(MODE_OFF)
     }
@@ -353,6 +358,9 @@ impl App {
 
     /// Learns the blocking mode of the active site so the shield icon is right.
     pub fn refresh_shield(&mut self, wi: usize) {
+        if self.windows.get(wi).is_some_and(|w| w.private) {
+            return;
+        }
         let Some(site) = self.active_site(wi) else { return };
         if self.blocker.modes.contains_key(&site) || self.blocker.state != State::Ready {
             return;
@@ -451,7 +459,11 @@ impl App {
         log!("blocker: set {site} -> level {level}");
         self.bridge_call(req, move |app, v| {
             log!("blocker: set reply {v:?}");
-            let level = v.and_then(|v| v.as_u64()).map(|l| l as u8).unwrap_or(level);
+            // Only record what the blocker confirmed: if it didn't answer, nothing changed.
+            let Some(level) = v.and_then(|v| v.as_u64()).map(|l| l as u8) else {
+                app.invalidate_all();
+                return;
+            };
             app.blocker.remember(site, level);
             if let Some(wi) = app.window_index(hwnd) {
                 app.reload_or_stop(wi);
