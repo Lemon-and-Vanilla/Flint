@@ -267,7 +267,13 @@ impl App {
         let ok = match cmd {
             "tree" => return Some(json!({ "bar": self.bookmarks.bar, "other": self.bookmarks.other })),
             "edit" => {
-                let url = args.get("url").and_then(Value::as_str).map(|u| crate::util::input_to_url(u));
+                // An emptied address keeps the old one (it would otherwise become a search).
+                let url = args
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|u| !u.is_empty())
+                    .map(crate::util::input_to_url);
                 self.bookmarks.edit(id, str_arg(args, "title"), url.as_deref())
             }
             "delete" => self.bookmarks.remove(id),
