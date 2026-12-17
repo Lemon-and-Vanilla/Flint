@@ -32,6 +32,28 @@ impl Bar {
     }
 }
 
+thread_local! {
+    /// Kinds of saved data the user was already warned about this session.
+    static WARNED: std::cell::RefCell<std::collections::HashSet<&'static str>> = Default::default();
+}
+
+/// Tells the user, once per session and kind, that their `what` ("bookmarks") wasn't
+/// saved. `frozen`: the file couldn't be read at start-up, so nothing is saved this time.
+/// Safe to call from anywhere (does nothing without a window, as in tests).
+pub fn note_save_failed(what: &'static str, frozen: bool) {
+    crate::app::dispatch(move |app| {
+        if !WARNED.with(|w| w.borrow_mut().insert(what)) {
+            return;
+        }
+        let text = if frozen {
+            format!("Your {what} file couldn\u{2019}t be read when Flint started, so changes won\u{2019}t be saved. Close and reopen Flint to fix this.")
+        } else {
+            format!("Couldn\u{2019}t save your {what}: another program (often antivirus or a sync app) is using the file. Flint will try again on your next change.")
+        };
+        app.show_bar_everywhere(|| Bar::message(crate::render::glyph::INFO, text.clone()));
+    });
+}
+
 impl App {
     /// Shows a message bar in window `wi`.
     pub fn show_bar(&mut self, wi: usize, bar: Bar) {

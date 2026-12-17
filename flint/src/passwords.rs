@@ -92,6 +92,7 @@ impl Vault {
             Ok(None) => return vault,
             Err(e) => {
                 crate::log!("passwords: vault could not be read ({e}); leaving it untouched");
+                crate::bar::note_save_failed("passwords", true);
                 vault.unreadable = true;
                 return vault;
             }
@@ -104,6 +105,7 @@ impl Vault {
             }
             None => {
                 crate::log!("passwords: vault could not be decrypted; leaving it untouched");
+                crate::bar::note_save_failed("passwords", true);
                 vault.unreadable = true;
             }
         }
@@ -120,6 +122,7 @@ impl Vault {
             Some(bytes) => {
                 if !crate::util::write_atomic(&self.path, &bytes) {
                     crate::log!("passwords: save failed");
+                    crate::bar::note_save_failed("passwords", false);
                 }
             }
             None => crate::log!("passwords: encryption failed; not saved"),

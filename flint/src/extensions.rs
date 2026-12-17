@@ -158,11 +158,15 @@ impl Extensions {
     pub fn save(&self) {
         self.update_shortcuts();
         if self.frozen {
+            crate::bar::note_save_failed("extension list", true);
             return;
         }
         let _ = std::fs::create_dir_all(&self.root);
         if let Ok(text) = serde_json::to_string_pretty(&self.list) {
-            crate::util::write_atomic(&self.root.join("extensions.json"), text.as_bytes());
+            if !crate::util::write_atomic(&self.root.join("extensions.json"), text.as_bytes()) {
+                crate::log!("extensions: save failed");
+                crate::bar::note_save_failed("extension list", false);
+            }
         }
     }
 

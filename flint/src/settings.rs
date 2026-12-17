@@ -130,10 +130,14 @@ impl Settings {
     pub fn save(&self) {
         self.apply();
         if self.frozen {
+            crate::bar::note_save_failed("settings", true);
             return;
         }
         let Ok(text) = serde_json::to_string_pretty(self) else { return };
-        crate::util::write_atomic(&self.path, text.as_bytes());
+        if !crate::util::write_atomic(&self.path, text.as_bytes()) {
+            crate::log!("settings: save failed");
+            crate::bar::note_save_failed("settings", false);
+        }
     }
 
     /// Pushes settings other modules read directly (the search engine).

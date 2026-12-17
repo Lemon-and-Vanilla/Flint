@@ -126,6 +126,7 @@ impl Bookmarks {
 
     pub fn save(&self) {
         if self.frozen {
+            crate::bar::note_save_failed("bookmarks", true);
             return;
         }
         let file = BookmarksFile { version: 1, next_id: self.next_id, bar: self.bar.clone(), other: self.other.clone() };
@@ -133,6 +134,7 @@ impl Bookmarks {
             Ok(text) => {
                 if !crate::util::write_atomic(&self.path, text.as_bytes()) {
                     crate::log!("bookmarks: save failed");
+                    crate::bar::note_save_failed("bookmarks", false);
                 }
             }
             Err(e) => crate::log!("bookmarks: save failed: {e}"),
