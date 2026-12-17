@@ -101,10 +101,25 @@ impl App {
             return;
         }
         let (url, title) = (tab.url.clone(), tab.display_title());
-        if !self.bookmarks.remove_url(&url) {
+        let removed = self.bookmarks.remove_url(&url);
+        if removed.is_empty() {
             self.bookmarks.add(&title, &url);
+        } else {
+            self.offer_bookmark_undo(wi, removed);
         }
         self.relayout_all();
+    }
+
+    /// "Bookmark removed [Undo]" in window `wi`.
+    pub fn offer_bookmark_undo(&mut self, wi: usize, removed: Vec<crate::bookmarks::Removed>) {
+        let text = if removed.len() == 1 { "Bookmark removed".to_string() } else { format!("{} bookmarks removed", removed.len()) };
+        let bar = crate::bar::Bar::message(crate::render::glyph::STAR, text).with_button("Undo", move |app, _| {
+            app.bookmarks.put_back(removed);
+            app.relayout_all();
+            app.notify_pages("bookmarks");
+        });
+        self.show_bar(wi, bar);
+        self.notify_pages("bookmarks");
     }
 
     pub fn toggle_bookmarks_bar(&mut self) {
@@ -194,7 +209,8 @@ impl App {
                     (1, Some(n)) => app.open_bookmark(wi, n.url.clone().unwrap_or_default(), true),
                     (2, Some(n)) => app.open_new_window(vec![n.url.clone().unwrap_or_default()]),
                     (3, Some(n)) => {
-                        if app.bookmarks.remove(n.id) {
+                        if let Some(r) = app.bookmarks.remove(n.id) {
+                            app.offer_bookmark_undo(wi, vec![r]);
                             app.relayout_all();
                         }
                     }

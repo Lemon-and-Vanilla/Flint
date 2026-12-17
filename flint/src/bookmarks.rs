@@ -65,6 +65,13 @@ pub struct Bookmarks {
     frozen: bool,
 }
 
+/// A bookmark or folder that was removed, and where it was, for Undo.
+pub struct Removed {
+    parent: Parent,
+    index: usize,
+    node: Node,
+}
+
 /// Where a bookmark lives: on the bar, in "Other bookmarks", or in a folder.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Parent {
@@ -167,38 +174,59 @@ impl Bookmarks {
         self.save();
     }
 
-    /// Removes every bookmark of `url`. Returns whether any existed.
-    pub fn remove_url(&mut self, url: &str) -> bool {
-        fn walk(nodes: &mut Vec<Node>, url: &str) -> bool {
-            let before = nodes.len();
-            nodes.retain(|n| !n.url.as_deref().is_some_and(|u| same_page(u, url)));
-            let mut removed = nodes.len() != before;
-            for n in nodes.iter_mut() {
-                removed |= walk(&mut n.children, url);
+    /// Removes every bookmark of `url`, returning them (for Undo).
+    pub fn remove_url(&mut self, url: &str) -> Vec<Removed> {
+        fn ids(nodes: &[Node], url: &str, out: &mut Vec<u64>) {
+            for n in nodes {
+                if n.url.as_deref().is_some_and(|u| same_page(u, url)) {
+                    out.push(n.id);
+                }
+                ids(&n.children, url, out);
             }
-            removed
         }
-        let removed = walk(&mut self.bar, url) | walk(&mut self.other, url);
-        if removed {
+        let mut found = Vec::new();
+        ids(&self.bar, url, &mut found);
+        ids(&self.other, url, &mut found);
+        let removed: Vec<Removed> = found.into_iter().filter_map(|id| self.take(id)).collect();
+        if !removed.is_empty() {
             self.save();
         }
         removed
     }
 
-    /// Removes the bookmark or folder with this id.
-    pub fn remove(&mut self, id: u64) -> bool {
-        fn walk(nodes: &mut Vec<Node>, id: u64) -> bool {
-            if let Some(i) = nodes.iter().position(|n| n.id == id) {
-                nodes.remove(i);
-                return true;
-            }
-            nodes.iter_mut().any(|n| walk(&mut n.children, id))
-        }
-        let removed = walk(&mut self.bar, id) || walk(&mut self.other, id);
-        if removed {
+    /// Removes the bookmark or folder with this id, returning it (for Undo).
+    pub fn remove(&mut self, id: u64) -> Option<Removed> {
+        let removed = self.take(id);
+        if removed.is_some() {
             self.save();
         }
         removed
+    }
+
+    /// Takes a node out of the tree (without saving), noting where it was.
+    fn take(&mut self, id: u64) -> Option<Removed> {
+        fn locate(nodes: &[Node], id: u64, parent: Parent) -> Option<(Parent, usize)> {
+            if let Some(i) = nodes.iter().position(|n| n.id == id) {
+                return Some((parent, i));
+            }
+            nodes.iter().find_map(|n| locate(&n.children, id, Parent::Folder(n.id)))
+        }
+        let (parent, index) = locate(&self.bar, id, Parent::Bar).or_else(|| locate(&self.other, id, Parent::Other))?;
+        let node = self.children_mut(&parent)?.remove(index);
+        Some(Removed { parent, index, node })
+    }
+
+    /// Undo: puts removed bookmarks back where they were (on the bar if their folder
+    /// is gone since), newest removal last so positions line up.
+    pub fn put_back(&mut self, removed: Vec<Removed>) {
+        for r in removed.into_iter().rev() {
+            let parent = if self.children_mut(&r.parent).is_some() { r.parent } else { Parent::Bar };
+            if let Some(list) = self.children_mut(&parent) {
+                let at = r.index.min(list.len());
+                list.insert(at, r.node);
+            }
+        }
+        self.save();
     }
 
     pub fn find(&self, id: u64) -> Option<&Node> {
@@ -439,7 +467,12 @@ mod tests {
         let mut b = Bookmarks::load(&dir);
         b.add("Example", "https://example.com");
         assert!(b.contains_url("https://example.com/"));
-        assert!(b.remove_url("https://example.com/"));
+        let removed = b.remove_url("https://example.com/");
+        assert_eq!(removed.len(), 1);
+        assert!(!b.contains_url("https://example.com"));
+        b.put_back(removed);
+        assert!(b.contains_url("https://example.com"), "undo brings it back");
+        assert_eq!(b.remove_url("https://example.com").len(), 1);
         assert!(!b.contains_url("https://example.com"));
         b.add("Docs", "https://example.com/docs");
         assert!(!b.contains_url("https://example.com/docs/"), "deeper paths must match exactly");
@@ -513,7 +546,7 @@ mod tests {
         let new_folder = b2.insert(&Parent::Other, None, "New", None).unwrap();
         assert!(b2.edit(new_folder, "Renamed", None));
         assert_eq!(b2.find(new_folder).unwrap().title, "Renamed");
-        assert!(b2.remove_url("https://bbc.com/"));
+        assert!(!b2.remove_url("https://bbc.com/").is_empty());
         assert!(!b2.contains_url("https://bbc.com/"));
         let _ = std::fs::remove_dir_all(&dir);
     }

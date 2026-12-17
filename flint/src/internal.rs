@@ -155,7 +155,7 @@ impl App {
             let reply = match page.as_str() {
                 "settings" => self.settings_page(tab_id, &cmd, &args, id.clone()),
                 "history" => self.history_page(&cmd, &args),
-                "bookmarks" => self.bookmarks_page(&cmd, &args),
+                "bookmarks" => self.bookmarks_page(tab_id, &cmd, &args),
                 "passwords" => self.passwords_page(tab_id, &cmd, &args, id.clone()),
                 "extensions" => self.extensions_page(tab_id, &cmd, &args),
                 _ => None,

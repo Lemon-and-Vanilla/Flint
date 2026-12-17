@@ -268,7 +268,7 @@ impl App {
         }
     }
 
-    pub fn bookmarks_page(&mut self, cmd: &str, args: &Value) -> Option<Value> {
+    pub fn bookmarks_page(&mut self, tab_id: u64, cmd: &str, args: &Value) -> Option<Value> {
         let id = args.get("id").and_then(Value::as_u64).unwrap_or(0);
         let ok = match cmd {
             "tree" => return Some(json!({ "bar": self.bookmarks.bar, "other": self.bookmarks.other })),
@@ -282,7 +282,15 @@ impl App {
                     .map(crate::util::input_to_url);
                 self.bookmarks.edit(id, str_arg(args, "title"), url.as_deref())
             }
-            "delete" => self.bookmarks.remove(id),
+            "delete" => match self.bookmarks.remove(id) {
+                Some(r) => {
+                    if let Some((wi, _)) = self.find_tab(tab_id) {
+                        self.offer_bookmark_undo(wi, vec![r]);
+                    }
+                    true
+                }
+                None => false,
+            },
             "move" => {
                 let parent = parent_of(args.get("parent").unwrap_or(&Value::Null))?;
                 let index = args.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
