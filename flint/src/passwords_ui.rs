@@ -79,7 +79,7 @@ impl App {
                 }
             }
             Some("submit") => {
-                if private || !self.settings.offer_save_passwords {
+                if private {
                     return;
                 }
                 let s = |k: &str| msg.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -98,13 +98,14 @@ impl App {
                     }
                 }
                 let generated = tab.pw_generated.as_deref() == Some(password.as_str());
-                if self.vault().is_never(&origin) {
-                    return;
-                }
                 if generated {
-                    // A password Flint made up: save it without asking.
+                    // A password Flint made up: save it without asking, even with saving
+                    // offers off or "never" chosen for this site, or it would be lost.
                     self.vault().save_login(&origin, username.trim(), &password);
                     self.windows[wi].tabs[ti].pw_generated = None;
+                    return;
+                }
+                if !self.settings.offer_save_passwords || self.vault().is_never(&origin) {
                     return;
                 }
                 let check = self.vault().check(&origin, username.trim(), &password);
