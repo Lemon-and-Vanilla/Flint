@@ -2,13 +2,13 @@
 # (with its ad blocker) for whoever runs it. Send that file to friends.
 #
 # It also writes dist\flint-update.json, the update feed Flint checks, signed with the
-# update key (scripts\make-update-key.ps1). To publish an update, make a GitHub release
+# update key (locked by scripts\signing-key.ps1). To publish an update, make a GitHub release
 # tagged v<version> and upload both files. -DownloadUrl points the feed somewhere else.
 param([string]$DownloadUrl = '')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
-$keyFile = if ($env:FLINT_UPDATE_KEY) { $env:FLINT_UPDATE_KEY } else { Join-Path $env:USERPROFILE '.flint-keys\update-signing.key' }
-if (-not (Test-Path $keyFile)) { throw "Update signing key not found at $keyFile. Copy it over from the PC that has it (don't make a new one: Flint only trusts the original)." }
+$keyFile = $(if ($env:FLINT_UPDATE_KEY) { $env:FLINT_UPDATE_KEY } else { Join-Path $env:USERPROFILE '.flint-keys\update-signing.key' }) + '.locked'
+if (-not (Test-Path $keyFile)) { throw "Locked update key not found at $keyFile. On a new PC, put it back from its backup with scripts\signing-key.ps1 -Restore <backup> (don't make a new one: Flint only trusts the original)." }
 # Build files go where CARGO_TARGET_DIR says (set it to keep them out of a synced
 # folder), otherwise into the project's own "target" folder.
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repo 'target' }
@@ -49,7 +49,8 @@ try {
     $name = "Flint.Setup.$version.exe"
     if (-not $DownloadUrl) { $DownloadUrl = "https://github.com/Lemon-and-Vanilla/Flint/releases/download/v$version" }
     $sha = (Get-FileHash $out -Algorithm SHA256).Hash.ToLower()
-    $key = [Security.Cryptography.CngKey]::Import([IO.File]::ReadAllBytes($keyFile), [Security.Cryptography.CngKeyBlobFormat]::EccPrivateBlob)
+    Add-Type -AssemblyName System.Security
+    $key = [Security.Cryptography.CngKey]::Import([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($keyFile), $null, 'CurrentUser'), [Security.Cryptography.CngKeyBlobFormat]::EccPrivateBlob)
     $sig = (New-Object Security.Cryptography.ECDsaCng $key).SignData([Text.Encoding]::UTF8.GetBytes("flint-update`n$version`n$sha"))
     $feed = [ordered]@{
         version = $version
