@@ -29,6 +29,7 @@ mod settings;
 mod shortcuts;
 mod single_instance;
 mod tab;
+mod tabdrag;
 mod updater;
 mod theme;
 mod util;

@@ -22,6 +22,7 @@ Update these instead of starting new status files.
 | `flint/src/app.rs` | The hub: one `App` holds all state; `run()` is startup and the message loop. Other files extend `App` |
 | `flint/src/window.rs`, `paint.rs`, `render.rs` | Browser windows: layout, clicks, drawing |
 | `flint/src/tab.rs` | Tabs and their web views; navigation and engine events |
+| `flint/src/tabdrag.rs` | Dragging a tab out into its own window, and dropping it onto another window's tabs |
 | `flint/src/omnibox.rs`, `palette.rs`, `shortcuts.rs` | Address bar, command palette, keyboard shortcuts |
 | `flint/src/internal.rs`, `pages_backend.rs`, `flint/pages/` | flint:// pages (Settings, History, Bookmarks, Passwords, Extensions, Welcome on first run, and the New tab page) |
 | `flint/src/settings.rs`, `bookmarks.rs`, `history.rs`, `session.rs`, `favicons.rs`, `import.rs`, `backup.rs` | Saved data (backup.rs: Settings > Back up / Restore) |

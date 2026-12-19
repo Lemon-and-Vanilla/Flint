@@ -97,11 +97,17 @@ impl App {
             if !l.vertical {
                 // Tabs along the top.
                 let row_bottom = l.tab_row;
-                for (i, tab) in w.tabs.iter().enumerate() {
+                // A tab being dragged is drawn last (on top), following the pointer.
+                let (dragged, shift) = drag_shift(w);
+                let order = (0..w.tabs.len()).filter(|&i| Some(i) != dragged).chain(dragged);
+                for i in order {
+                    let tab = &w.tabs[i];
+                    let off = if Some(i) == dragged { shift } else { 0.0 };
                     let r = l.tabs[i];
                     if r.is_empty() {
                         continue; // scrolled out of view
                     }
+                    let r = RectF::new(r.l + off, r.t, r.r + off, r.b);
                     let active = i == w.active;
                     let hovered = matches!(w.hover, Hit::Tab(h) | Hit::TabClose(h) if h == i);
                     if active {
@@ -127,6 +133,7 @@ impl App {
                     let mut text_r = r.r - 10.0;
                     if l.shows_close(i, &w.tabs, w.active, w.hover) {
                         let c = l.tab_close(i);
+                        let c = RectF::new(c.l + off, c.t, c.r + off, c.b);
                         if w.hover == Hit::TabClose(i) {
                             p.round(c, 4.0, t.hover);
                         }
@@ -146,6 +153,11 @@ impl App {
                             if active { text } else { t.text_dim },
                         );
                     }
+                }
+
+                // Where a tab dragged out of another window would land.
+                if let Some(m) = w.drop_mark {
+                    p.round(RectF::new(m - 1.5, 6.0, m + 1.5, row_bottom - 4.0), 1.5, t.accent);
                 }
 
                 // New tab button.
@@ -172,13 +184,21 @@ impl App {
                     p.text(&label, RectF::new(st.r + 8.0, st.t, l.side.r - 12.0, st.b), &self.gfx.fonts.ui_small, t.text_dim);
                 }
                 p.push_clip(l.side_list);
-                for (i, tab) in w.tabs.iter().enumerate() {
+                let (dragged, shift) = drag_shift(w);
+                let order = (0..w.tabs.len()).filter(|&i| Some(i) != dragged).chain(dragged);
+                for i in order {
+                    let tab = &w.tabs[i];
+                    let off = if Some(i) == dragged { shift } else { 0.0 };
                     let r = l.tabs[i];
+                    let r = RectF::new(r.l, r.t + off, r.r, r.b + off);
                     if r.b < l.side_list.t || r.t > l.side_list.b {
                         continue;
                     }
                     let active = i == w.active;
                     let hovered = matches!(w.hover, Hit::Tab(h) | Hit::TabClose(h) if h == i);
+                    if Some(i) == dragged {
+                        p.round(r, 6.0, t.toolbar); // solid, over the tabs it passes
+                    }
                     if active {
                         p.round(r, 6.0, t.selected);
                         if !tab.pinned {
@@ -204,6 +224,7 @@ impl App {
                     let mut text_r = r.r - 10.0;
                     if l.shows_close(i, &w.tabs, w.active, w.hover) {
                         let c = l.tab_close(i);
+                        let c = RectF::new(c.l, c.t + off, c.r, c.b + off);
                         if w.hover == Hit::TabClose(i) {
                             p.round(c, 4.0, t.hover);
                         }
@@ -221,6 +242,9 @@ impl App {
                         &self.gfx.fonts.tab,
                         if active { text } else { t.text_dim },
                     );
+                }
+                if let Some(m) = w.drop_mark {
+                    p.round(RectF::new(l.side.l + 8.0, m - 1.5, l.side.r - 8.0, m + 1.5), 1.5, t.accent);
                 }
                 // Divider under the pinned tiles.
                 if let Some(last_pinned) = w.tabs.iter().rposition(|t| t.pinned) {
@@ -560,5 +584,33 @@ impl App {
                 self.windows[wi].invalidate();
             }
         }
+    }
+}
+
+/// The tab being dragged along the strip, and how far (DIPs) from its slot to draw
+/// it so it stays under the pointer (kept within the tabs of its kind).
+fn drag_shift(w: &crate::window::BrowserWindow) -> (Option<usize>, f32) {
+    let l = &w.layout;
+    let Some(d) = w.drag.as_ref().filter(|d| d.dragging) else { return (None, 0.0) };
+    let Some(i) = w.tabs.iter().position(|t| t.id == d.id) else { return (None, 0.0) };
+    let Some(&r) = l.tabs.get(i) else { return (None, 0.0) };
+    let pinned = w.tabs[i].pinned;
+    if r.is_empty() || (l.vertical && pinned && !l.collapsed) {
+        return (None, 0.0); // pinned tiles in a grid don't follow
+    }
+    let same: Vec<RectF> = (0..w.tabs.len().min(l.tabs.len()))
+        .filter(|&j| w.tabs[j].pinned == pinned && !l.tabs[j].is_empty())
+        .map(|j| l.tabs[j])
+        .collect();
+    if l.vertical {
+        let lo = same.iter().map(|r| r.t).fold(f32::MAX, f32::min);
+        let hi = same.iter().map(|r| r.b).fold(f32::MIN, f32::max);
+        let top = (d.y - d.grab_y).clamp(lo, (hi - r.h()).max(lo));
+        (Some(i), top - r.t)
+    } else {
+        let lo = same.iter().map(|r| r.l).fold(f32::MAX, f32::min);
+        let hi = same.iter().map(|r| r.r).fold(f32::MIN, f32::max);
+        let left = (d.x - d.grab_x).clamp(lo, (hi - r.w()).max(lo));
+        (Some(i), left - r.l)
     }
 }

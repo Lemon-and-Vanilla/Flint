@@ -1,3 +1,39 @@
+# Dragging tabs out (Dec 18, 2026)
+
+Tabs can be dragged like in other browsers (`flint/src/tabdrag.rs`):
+- Along the strip the tab now follows the pointer (before, it only jumped once the
+  pointer passed the next tab's middle, which felt like no dragging at all).
+- Pulled out of the strip (30 DIP below it, 40 to the side; with tabs on the side,
+  40 to the right of the sidebar) it becomes its own window under the pointer, at
+  the old window's normal size. The page moves with it (SetParentWindow): no reload.
+  Windows then carries that window while the button is held, so a screen edge
+  snaps it to half the screen. A window's only tab carries the window itself.
+- Carried over another Flint window's tabs (same private/normal kind), a blue marker
+  shows where it lands; letting go there moves the tab in and closes the carried
+  window. Snapped (size changed) it stays apart.
+- Found while testing: after a tear-off the two windows could keep taking the
+  focus from each other (flicker, half a core busy). A page now only takes focus
+  when its window is the active one (others get it when activated), and a late
+  WM_SETFOCUS that focus has already left does nothing.
+- The carry only starts when the real button is held and the pointer is where the
+  drag is, so a drag from a test or remote tool never takes over the mouse.
+- Fixed after a fresh review: dropping onto a monitor with other scaling now joins
+  (its resize isn't taken for a snap); a carry asked for after the button was let go
+  ends at once instead of sticking the window to the pointer; the marker follows
+  where the window is going, not where it was; a marker can't stay behind when the
+  carried window closes; a new page is only re-parented if its tab moved.
+  Left as is: Esc during the carry still joins if the window ends over a strip
+  (rare); a tab whose new window can't be created is lost (window creation
+  failing at all); the new window takes the old one's pixel size even on a screen
+  with other scaling.
+Checked in test copies (posted mouse messages, second monitor): reorder, tear-off
+with tabs on top and on the side, drop back between two tabs, 10 tear-off/drop
+rounds with no CPU left busy, a page marker kept through all of it, session saved
+with both windows, keyboard focus in the page on start and tab click.
+Not checked: a real mouse drag (the carry itself, snapping, the marker while
+carried; the marker was seen with a test switch), private windows (same code,
+private flag carried; joining only between windows of the same kind).
+
 # Profiles (Dec 17, 2026)
 
 Separate profiles (for example School and Personal), each with its own history,

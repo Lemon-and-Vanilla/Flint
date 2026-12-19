@@ -332,7 +332,36 @@ impl App {
         self.set_loading_spinner();
     }
 
-    fn activate_tab_fresh(&mut self, wi: usize, ti: usize) {
+    /// Takes tab `ti` out of window `wi` (to move it to another window) without
+    /// closing its page. The window must keep at least one other tab.
+    pub fn take_tab(&mut self, wi: usize, ti: usize) -> Tab {
+        let w = &mut self.windows[wi];
+        let mut tab = w.tabs.remove(ti);
+        tab.set_visible(false);
+        if w.bar.as_ref().is_some_and(|b| b.tab == Some(tab.id)) {
+            w.bar = None;
+        }
+        w.hover = crate::window::Hit::None;
+        let new_active = if ti < w.active {
+            w.active - 1
+        } else if ti == w.active {
+            ti.min(w.tabs.len().saturating_sub(1))
+        } else {
+            w.active
+        };
+        if ti == w.active {
+            w.active = usize::MAX;
+            self.activate_tab_fresh(wi, new_active);
+        } else {
+            w.active = new_active;
+            self.layout(wi);
+            self.windows[wi].update_title();
+        }
+        self.mark_session_dirty();
+        tab
+    }
+
+    pub(crate) fn activate_tab_fresh(&mut self, wi: usize, ti: usize) {
         self.windows[wi].active = ti;
         self.activate_tab(wi, ti);
     }
@@ -514,6 +543,14 @@ impl App {
             }
             return;
         };
+        // The tab may have been dragged to another window while its page was being made.
+        unsafe {
+            let parent = self.windows[wi].hwnd;
+            let mut now = windows::Win32::Foundation::HWND::default();
+            if controller.ParentWindow(&mut now).is_ok() && now != parent {
+                let _ = controller.SetParentWindow(parent);
+            }
+        }
         if !self.marks.iter().any(|(k, _)| *k == "first_tab_ready") {
             self.marks.push(("first_tab_ready", crate::app::ms_since_start()));
         }
@@ -679,8 +716,14 @@ impl App {
     }
 
     pub fn focus_page(&mut self, wi: usize) {
-        if let Some(w) = self.windows.get_mut(wi) {
-            w.omnibox_had_focus = false;
+        let Some(w) = self.windows.get_mut(wi) else { return };
+        w.omnibox_had_focus = false;
+        // Focusing a page brings its window to the front, so only the active window's
+        // page takes focus now; another window's page gets it once that window is
+        // activated (WM_SETFOCUS). Otherwise two windows can keep taking the focus
+        // from each other (seen after dragging a tab out into its own window).
+        if unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() } != w.hwnd {
+            return;
         }
         if let Some(v) = self.active_view(wi) {
             unsafe {

@@ -631,6 +631,24 @@ pub struct Drag {
     pub start_x: f32,
     pub start_y: f32,
     pub dragging: bool,
+    /// Where in the tab it was grabbed, from its top-left corner (DIPs).
+    pub grab_x: f32,
+    pub grab_y: f32,
+    /// Where the pointer is now (DIPs), so the dragged tab can follow it.
+    pub x: f32,
+    pub y: f32,
+}
+
+/// A window that is a tab being dragged out (moving with the mouse): it can be
+/// dropped on another window's tabs to join it.
+#[derive(Clone, Copy)]
+pub struct Torn {
+    /// The window's size when the drag began: a different size at the end means
+    /// Windows snapped it to a screen edge, so it stays its own window.
+    pub size: (i32, i32),
+    /// Where the tab was grabbed, from its top-left corner (DIPs).
+    pub grab_x: f32,
+    pub grab_y: f32,
 }
 
 pub struct BrowserWindow {
@@ -666,6 +684,11 @@ pub struct BrowserWindow {
     pub notice: Option<crate::crash::Notice>,
     /// A short message bar ("Pop-up blocked", "Bookmark removed").
     pub bar: Option<crate::bar::Bar>,
+    /// Set while this window is a dragged-out tab moving with the mouse.
+    pub torn: Option<Torn>,
+    /// Where a tab dragged over this window would land (a DIP position along the
+    /// tab strip), drawn as a marker.
+    pub drop_mark: Option<f32>,
     /// How far the vertical tab list is scrolled, in DIPs.
     pub side_scroll: f32,
     /// Top tabs: the first unpinned tab shown when they don't all fit.
@@ -792,6 +815,8 @@ impl BrowserWindow {
                 private: false,
                 notice: None,
                 bar: None,
+                torn: None,
+                drop_mark: None,
                 side_scroll: 0.0,
                 strip_first: 0,
                 strip_wheel: 0,
@@ -1300,15 +1325,20 @@ impl App {
             w.tracking = true;
             w.tracking_nc = false;
         }
-        let vertical = w.layout.vertical;
         if let Some(drag) = &mut w.drag {
-            let moved = if vertical { (y - drag.start_y).abs() } else { (x - drag.start_x).abs() };
-            if !drag.dragging && moved > 5.0 {
+            if !drag.dragging && ((x - drag.start_x).abs() > 5.0 || (y - drag.start_y).abs() > 5.0) {
                 drag.dragging = true;
             }
             if drag.dragging {
+                drag.x = x;
+                drag.y = y;
                 let id = drag.id;
+                if self.pulled_out(wi, x, y) {
+                    self.tear_off(wi, id, x, y);
+                    return;
+                }
                 self.drag_tab_to(wi, id, x, y);
+                self.windows[wi].invalidate();
                 return;
             }
         }
@@ -1375,7 +1405,17 @@ impl App {
         match hit {
             Hit::Tab(i) => {
                 let id = w.tabs[i].id;
-                w.drag = Some(Drag { id, start_x: x, start_y: y, dragging: false });
+                let r = w.layout.tabs[i];
+                w.drag = Some(Drag {
+                    id,
+                    start_x: x,
+                    start_y: y,
+                    dragging: false,
+                    grab_x: x - r.l,
+                    grab_y: y - r.t,
+                    x,
+                    y,
+                });
                 if i != w.active {
                     self.activate_tab(wi, i);
                 }
@@ -1982,6 +2022,37 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 });
                 LRESULT(0)
             }
+            WM_MOVING => {
+                // Where the window is going (it hasn't moved yet).
+                let to = &*(lp.0 as *const RECT);
+                let mut now = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut now);
+                let (dx, dy) = (to.left - now.left, to.top - now.top);
+                dispatch(move |app| {
+                    if let Some(wi) = app.window_index(hwnd) {
+                        app.torn_moving(wi, dx, dy);
+                    }
+                });
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_SYSCOMMAND if wp.0 & 0xFFF0 == SC_MOVE as usize && wp.0 & 0xF == 2 && !crate::tabdrag::button_held() => {
+                // A mouse move asked for after the button was already let go (a very
+                // quick drag-out): Windows would stick the window to the pointer.
+                dispatch(move |app| {
+                    if let Some(wi) = app.window_index(hwnd) {
+                        app.torn_dropped(wi);
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_EXITSIZEMOVE => {
+                dispatch(move |app| {
+                    if let Some(wi) = app.window_index(hwnd) {
+                        app.torn_dropped(wi);
+                    }
+                });
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_MOVE => {
                 dispatch(move |app| {
                     if let Some(wi) = app.window_index(hwnd) {
@@ -2000,9 +2071,15 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let r = &*(lp.0 as *const RECT);
                 let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 let dpi = (wp.0 & 0xffff) as u32;
+                let size = (r.right - r.left, r.bottom - r.top);
                 dispatch(move |app| {
                     if let Some(wi) = app.window_index(hwnd) {
                         let w = &mut app.windows[wi];
+                        // A dragged-out tab carried onto a screen with other scaling:
+                        // the new size isn't a snap.
+                        if let Some(t) = &mut w.torn {
+                            t.size = size;
+                        }
                         w.dpi = dpi;
                         if let Some(t) = &w.target {
                             t.set_dpi(dpi);
@@ -2113,6 +2190,10 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_SETFOCUS => {
                 dispatch(move |app| {
+                    // Run late (Flint was busy) and the focus has moved on since: leave it.
+                    if windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() != hwnd {
+                        return;
+                    }
                     if let Some(wi) = app.window_index(hwnd) {
                         let w = &app.windows[wi];
                         let blank = w.tabs.get(w.active).is_none_or(|t| crate::util::is_blank(&t.url) || t.draft.is_some());

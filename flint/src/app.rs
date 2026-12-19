@@ -470,7 +470,7 @@ impl App {
         self.open_window_ex(tabs, active, placement, false);
     }
 
-    fn open_window_ex(&mut self, tabs: Vec<Tab>, active: usize, placement: Option<([i32; 4], bool)>, private: bool) {
+    pub(crate) fn open_window_ex(&mut self, tabs: Vec<Tab>, active: usize, placement: Option<([i32; 4], bool)>, private: bool) {
         match BrowserWindow::create(self, tabs, active, placement) {
             Ok(mut w) => {
                 w.private = private;
@@ -638,6 +638,12 @@ impl App {
             }
         }
         let mut w = self.windows.remove(wi);
+        // It may have been a dragged-out tab showing where it would land.
+        for o in self.windows.iter_mut() {
+            if o.drop_mark.take().is_some() {
+                o.invalidate();
+            }
+        }
         self.blocker.release_bridge_for(w.hwnd);
         for tab in &mut w.tabs {
             tab.close_view();
