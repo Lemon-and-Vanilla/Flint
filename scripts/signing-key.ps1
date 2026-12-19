@@ -13,7 +13,6 @@ $locked = "$KeyFile.locked"
 $backup = Join-Path (Split-Path $KeyFile) 'update-key-backup.bin'
 
 function Ask-Password([string]$prompt) {
-    if ($env:KEY_TEST_PASSWORD) { return $env:KEY_TEST_PASSWORD }      # tests only
     $secure = Read-Host -AsSecureString $prompt
     $p = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($p) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($p) }
