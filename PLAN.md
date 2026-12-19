@@ -142,7 +142,7 @@ Your choices: vertical tabs sidebar as an option next to top tabs (no ultra-mini
 
 ### Phase 5: Sharing with friends — mostly done (see PHASE5-RESULTS.md)
 - ✅ Installer (a single setup .exe, no admin prompt)
-- ✅ Auto-updates: built and tested (quiet install on close); switched on once there is a public download place
+- ✅ Auto-updates: on from 1.0.1, from the newest GitHub release; the update file is signed with the owner's key (scripts\make-update-key.ps1); quiet install on close
 - ✅ Extension updates, docked side panels, extension shortcuts (see OVERNIGHT-RESULTS.md)
 - ✅ Crash reports: saved on the PC; after a crash Flint offers to share (nothing sent automatically)
 - ✅ Code signing: skipped for now (friends see the "Windows protected your PC" warning once)

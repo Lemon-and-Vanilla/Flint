@@ -200,7 +200,7 @@ Tests: 16 at the start, 24 now (plus the speed test), all passing.
 | 4 | Tab sleeping unloads a background tab with unsent typing | Long forms left in background tabs for 30 min | Likely | Needs a check for edited pages; 1 hour |
 | 5 | Removing an extension can leave it running until restart; installs have no time limit | Extension store use | Confirmed by reviewer, not rechecked by me | 1 to 2 hours |
 | 6 | Extensions are installed without checking the store's signature | Only matters if the download is tampered with | Confirmed | Security work; 2+ hours |
-| 7 | Update feed isn't signed | When updates are switched on | Confirmed | Decide before turning updates on |
+| 7 | ~~Update feed isn't signed~~ | Fixed Dec 18: feeds are signed (ECDSA P-256), Flint checks the signature before downloading | Fixed | Done |
 | 8 | The installer doesn't check that WebView2 is present | Windows 10 or stripped PCs | Confirmed | 30 minutes |
 | 9 | Uninstall doesn't check which copy it's removing, or wait for Flint to close fully | Uninstalling within 8 s of closing | Likely | 30 minutes |
 | 10 | Pop-ups don't need a click to open and can steal focus | Pushy sites | Confirmed | Product choice: block pop-ups without a click? |
@@ -324,8 +324,8 @@ was never touched.
    **Restart tab**, which works even when Reload doesn't. The cause of the GitHub
    tab that froze on Dec 16 wasn't found: it didn't report itself as unresponsive,
    so if it happens again, check it while it's still stuck.
-3. **Update hosting.** Automatic updates are built but switched off until there's a
-   public place to download them from. This needs your decision.
+3. ~~**Update hosting.**~~ Done Dec 18: updates come from the newest GitHub release
+   (1.0.1 onwards), signed with your key.
 4. **A permissions page.** A page listing the sites you've allowed (camera,
    location, notifications) so you can take permissions back.
 5. **Code signing.** Without it, Windows SmartScreen warns your friends when they
