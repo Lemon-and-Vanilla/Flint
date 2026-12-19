@@ -1,0 +1,10 @@
+
+# Never committed: this PC's notes and settings, build output
+CLAUDE.local.md
+.claude/settings.local.json
+target/
+*.log
+/bench-results/*.tmp
+/flint/resources/extensions/ubol/
+/dist/
+/.cargo/config.toml

@@ -67,3 +67,29 @@ Update these instead of starting new status files.
 - For anything visible, open it in a test copy (DevTools port via
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`) and see it
   work, not just compile.
+
+## Working with the owner
+
+This repo is **public**: anyone can read the code and its whole history.
+
+- The owner is not a programmer. Claude writes all the code. Explain in plain
+  language, and ask product questions, not implementation questions.
+- Commit and push finished work without asking. Commit messages explain the why.
+- Never put personal details in shared files: no Windows username, home paths,
+  email addresses, device or home-server names, and no hints of where the owner
+  lives or studies (city, school, school web addresses, favourite teams), in
+  tests and examples too. Those go in `CLAUDE.local.md` (git-ignored) or
+  Claude's own memory. Commits use the GitHub no-reply email address.
+
+## How work gets done
+
+- The repo is used from two PCs and several sessions. Run `git pull` before
+  starting work, and again before pushing.
+- The main session plans, does the building, and checks results. Code changes
+  are made one at a time in the main session, not by parallel workers.
+- Use agents for reading, not writing: `finder` for "where is X / what calls Y",
+  `reviewer` for an independent read of a change. Give it the code, not your
+  conclusion. (Both live in the user-level `~/.claude/agents`.)
+- Every task has a **Done when:** check that can be run or seen.
+- Never pass on an agent's findings unchecked.
+- At the end of a session with real work in it, run the `reflect` skill.
