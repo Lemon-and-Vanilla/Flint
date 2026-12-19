@@ -643,9 +643,6 @@ pub struct Drag {
 /// dropped on another window's tabs to join it.
 #[derive(Clone, Copy)]
 pub struct Torn {
-    /// The window's size when the drag began: a different size at the end means
-    /// Windows snapped it to a screen edge, so it stays its own window.
-    pub size: (i32, i32),
     /// Where the tab was grabbed, from its top-left corner (DIPs).
     pub grab_x: f32,
     pub grab_y: f32,
@@ -2023,34 +2020,14 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 LRESULT(0)
             }
             WM_MOVING => {
-                // Where the window is going (it hasn't moved yet).
-                let to = &*(lp.0 as *const RECT);
-                let mut now = RECT::default();
-                let _ = GetWindowRect(hwnd, &mut now);
-                let (dx, dy) = (to.left - now.left, to.top - now.top);
-                dispatch(move |app| {
-                    if let Some(wi) = app.window_index(hwnd) {
-                        app.torn_moving(wi, dx, dy);
-                    }
+                // Windows expects edits to this proposed rectangle before we return.
+                let moved = with_app(|app| {
+                    let wi = app.window_index(hwnd)?;
+                    app.torn_moving(wi, &mut *(lp.0 as *mut RECT))
                 });
-                DefWindowProcW(hwnd, msg, wp, lp)
-            }
-            WM_SYSCOMMAND if wp.0 & 0xFFF0 == SC_MOVE as usize && wp.0 & 0xF == 2 && !crate::tabdrag::button_held() => {
-                // A mouse move asked for after the button was already let go (a very
-                // quick drag-out): Windows would stick the window to the pointer.
-                dispatch(move |app| {
-                    if let Some(wi) = app.window_index(hwnd) {
-                        app.torn_dropped(wi);
-                    }
-                });
-                LRESULT(0)
-            }
-            WM_EXITSIZEMOVE => {
-                dispatch(move |app| {
-                    if let Some(wi) = app.window_index(hwnd) {
-                        app.torn_dropped(wi);
-                    }
-                });
+                if moved.flatten().is_some() {
+                    return LRESULT(1);
+                }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_MOVE => {
@@ -2071,15 +2048,9 @@ pub extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 let r = &*(lp.0 as *const RECT);
                 let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 let dpi = (wp.0 & 0xffff) as u32;
-                let size = (r.right - r.left, r.bottom - r.top);
                 dispatch(move |app| {
                     if let Some(wi) = app.window_index(hwnd) {
                         let w = &mut app.windows[wi];
-                        // A dragged-out tab carried onto a screen with other scaling:
-                        // the new size isn't a snap.
-                        if let Some(t) = &mut w.torn {
-                            t.size = size;
-                        }
                         w.dpi = dpi;
                         if let Some(t) = &w.target {
                             t.set_dpi(dpi);

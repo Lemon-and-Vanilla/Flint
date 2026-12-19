@@ -1,3 +1,20 @@
+# Dragging a detached tab back (Dec 19, 2026)
+
+- A single tab starts moving its window after the normal 5 DIP drag threshold,
+  including from maximized. Tabs in a group still reorder before tearing off.
+- During a native move, Flint keeps the original grab point under the cursor.
+  The drop marker and final insertion use the pointer position. A compatible
+  tab strip wins over Windows snapping at the top edge. Elsewhere Windows
+  keeps its usual window placement. Escape while dragging cancels the join.
+- Checked with the release tests and a temporary build using simulated pointer
+  positions and real WebView2 windows. Four rounds each with top and side tabs
+  kept the tab in the intended slot with the same controller.
+- Also checked the release build with Windows mouse input in a clean test
+  profile. Tore out the middle tab, grabbed it again and dragged it 41 px
+  right and 64 px down. The window moved exactly that far. Dropping it on
+  the other window restored the original order with the middle tab active.
+  The Windows snap preview at the screen edge still needs a hands-on check.
+
 # Dragging tabs out (Dec 18, 2026)
 
 Tabs can be dragged like in other browsers (`flint/src/tabdrag.rs`):

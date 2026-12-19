@@ -5,24 +5,25 @@
 //! How a drag-out goes: the tab leaves the strip (window.rs `pulled_out`), Flint
 //! opens a window holding just that tab with the tab under the pointer, and hands
 //! the move to Windows (so dragging to a screen edge snaps it, as with any window).
-//! While it moves, another Flint window's strip under the tab shows where it would
-//! land; letting go there moves the tab in and closes the dragged window.
+//! The pointer decides both the marker and the final insertion point. The
+//! window can lag behind or be snapped by Windows as the button goes up.
 
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
+    Foundation::{LPARAM, POINT, RECT, WPARAM},
     Graphics::Gdi::{ClientToScreen, ScreenToClient},
     UI::{
-        Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON, VK_RBUTTON},
+        Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON},
         WindowsAndMessaging::{
-            GW_HWNDFIRST, GW_HWNDNEXT, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowPlacement, GetWindowRect, IsIconic, IsWindowVisible, PostMessageW,
-            SM_SWAPBUTTON, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, WINDOWPLACEMENT, WM_SYSCOMMAND,
+            GW_HWNDFIRST, GW_HWNDNEXT, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowPlacement, GetWindowRect, IsIconic, IsWindowVisible,
+            SM_SWAPBUTTON, SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow,
+            WINDOWPLACEMENT, WM_SYSCOMMAND,
         },
     },
 };
 
 use crate::{
-    app::App,
-    window::{Hit, Torn},
+    app::{App, after, dispatch},
+    window::{BrowserWindow, Hit, Layout, Torn},
 };
 
 /// SC_MOVE with HTCAPTION: Windows' "move this window with the mouse" (the same
@@ -31,17 +32,53 @@ const SC_DRAG_MOVE: usize = 0xF012;
 
 /// Whether the mouse's main button is physically held (the right one, for a
 /// left-handed mouse setup).
-pub fn button_held() -> bool {
+fn button_held() -> bool {
     let button = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
     unsafe { GetAsyncKeyState(button.0 as i32) < 0 }
 }
 
-fn window_size(hwnd: HWND) -> (i32, i32) {
-    let mut r = RECT::default();
-    unsafe {
-        let _ = GetWindowRect(hwnd, &mut r);
+fn cursor_pos() -> Option<POINT> {
+    let mut pt = POINT::default();
+    unsafe { GetCursorPos(&mut pt) }.ok()?;
+    Some(pt)
+}
+
+impl Torn {
+    /// Keep the grabbed spot under the mouse even after a layout or DPI change.
+    fn origin(self, l: &Layout, border: POINT, pointer: POINT) -> Option<POINT> {
+        let tab = l.tabs.first().filter(|r| !r.is_empty())?;
+        let x = tab.l + self.grab_x.clamp(0.0, tab.w());
+        let y = tab.t + self.grab_y.clamp(0.0, tab.h());
+        Some(POINT {
+            x: pointer.x - border.x - (x * l.scale).round() as i32,
+            y: pointer.y - border.y - (y * l.scale).round() as i32,
+        })
     }
-    (r.right - r.left, r.bottom - r.top)
+}
+
+fn window_origin(w: &BrowserWindow, pointer: POINT) -> Option<POINT> {
+    let mut client = POINT::default();
+    let mut rect = RECT::default();
+    unsafe {
+        if !ClientToScreen(w.hwnd, &mut client).as_bool() {
+            return None;
+        }
+        GetWindowRect(w.hwnd, &mut rect).ok()?;
+    }
+    let border = POINT { x: client.x - rect.left, y: client.y - rect.top };
+    w.torn?.origin(&w.layout, border, pointer)
+}
+
+/// Allow a little overshoot into the toolbar, but keep a gap between
+/// docking and the 30/40 DIP tear-off thresholds.
+fn strip_position(l: &Layout, client: POINT) -> Option<f32> {
+    let s = l.scale.max(1.0);
+    let (x, y) = (client.x as f32 / s, client.y as f32 / s);
+    if l.vertical {
+        (x >= 0.0 && x <= l.side.r + 16.0 && y >= l.side.t && y < l.side.b).then_some(y)
+    } else {
+        (y >= -10.0 && y <= l.tab_row + 16.0).then_some(x)
+    }
 }
 
 impl App {
@@ -52,6 +89,11 @@ impl App {
         let l = &w.layout;
         if w.fullscreen.is_some() || !l.chrome {
             return false;
+        }
+        // A lone tab has nothing to reorder. Move it as soon as the usual
+        // click/drag threshold is crossed, in any direction.
+        if w.tabs.len() == 1 {
+            return true;
         }
         if l.vertical {
             x > l.side.r + 40.0 || x < -40.0
@@ -70,35 +112,31 @@ impl App {
         w.pressed = Hit::None;
         w.hover = Hit::None;
         w.invalidate();
-        // Hand the mouse back: Windows' window move takes it next.
+        let scale = w.layout.scale.max(1.0);
+        let mut pointer = POINT { x: (x * scale).round() as i32, y: (y * scale).round() as i32 };
         unsafe {
+            let _ = ClientToScreen(src, &mut pointer);
             let _ = ReleaseCapture();
         }
         let Some(ti) = w.tabs.iter().position(|t| t.id == id) else { return };
-        let grab = (drag.grab_x, drag.grab_y);
+        // Check the physical mouse before creating a window. A fast drag can
+        // cover a lot of ground while WebView2 changes parents.
+        let live = button_held() && cursor_pos().is_some_and(|p| (p.x - pointer.x).abs() <= 80 && (p.y - pointer.y).abs() <= 80);
+        let grab = Torn { grab_x: drag.grab_x, grab_y: drag.grab_y };
         if w.tabs.len() == 1 {
-            // Nothing to split off: move the whole window, which can then be dropped
-            // onto another window's tabs. (A maximized window stays put, as with
-            // any window: there's nowhere to move it.)
-            if !w.maximized() {
-                let s = w.layout.scale.max(1.0);
-                let mut at = POINT { x: (x * s).round() as i32, y: (y * s).round() as i32 };
+            if w.maximized() {
                 unsafe {
-                    let _ = ClientToScreen(src, &mut at);
+                    let _ = ShowWindow(src, SW_RESTORE);
                 }
-                w.torn = Some(Torn { size: window_size(src), grab_x: grab.0, grab_y: grab.1 });
-                self.carry_window(wi, at);
+                self.layout(wi);
             }
+            self.carry_window(wi, grab, pointer, live);
             return;
         }
         let private = w.private;
-        let scale = w.layout.scale.max(1.0);
-        // The new window gets the source window's normal (not maximized) size.
         let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-        let mut pointer = POINT { x: (x * scale).round() as i32, y: (y * scale).round() as i32 };
         unsafe {
             let _ = GetWindowPlacement(src, &mut wp);
-            let _ = ClientToScreen(src, &mut pointer);
         }
         let n = wp.rcNormalPosition;
         let (width, height) = ((n.right - n.left).max(500), (n.bottom - n.top).max(400));
@@ -106,7 +144,7 @@ impl App {
         let tab = self.take_tab(wi, ti);
         let before = self.windows.len();
         // Placed roughly first; lined up exactly below once its layout is known.
-        let rect = [pointer.x - (grab.0 * scale) as i32 - 60, pointer.y - (grab.1 * scale) as i32 - 8, width, height];
+        let rect = [pointer.x - (grab.grab_x * scale) as i32 - 16, pointer.y - (grab.grab_y * scale) as i32 - 8, width, height];
         self.open_window_ex(vec![tab], 0, Some((rect, false)), private);
         if self.windows.len() == before {
             return; // couldn't make the window (logged); the tab is lost with it
@@ -126,69 +164,52 @@ impl App {
                 let _ = v.controller.NotifyParentWindowPositionChanged();
             }
         }
-        // Put the grabbed spot of the new window's tab right under the pointer.
-        let l = &nw.layout;
-        let s = l.scale.max(1.0);
-        if let Some(r0) = l.tabs.first() {
-            let gx = grab.0.min(r0.w() - 4.0).max(4.0);
-            let gy = grab.1.min(r0.h() - 4.0).max(4.0);
-            let mut at = POINT { x: ((r0.l + gx) * s).round() as i32, y: ((r0.t + gy) * s).round() as i32 };
-            let mut wr = RECT::default();
-            unsafe {
-                let _ = ClientToScreen(nh, &mut at);
-                let _ = GetWindowRect(nh, &mut wr);
-                let _ = SetWindowPos(
-                    nh,
-                    None,
-                    wr.left + pointer.x - at.x,
-                    wr.top + pointer.y - at.y,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-            nw.torn = Some(Torn { size: window_size(nh), grab_x: gx, grab_y: gy });
-        }
-        self.carry_window(nwi, pointer);
+        self.carry_window(nwi, grab, pointer, live);
     }
 
-    /// Lets the mouse carry window `wi` (a dragged-out tab) until the button is let
-    /// go. If it already was, the drag ends where the window is. (Asking Windows to
-    /// move a window with no button down would stick it to the pointer.) `at` is
-    /// where the drag is, on screen: the pointer must really be there, so a drag that
-    /// didn't come from this mouse (a test, a remote tool) never takes it over.
-    fn carry_window(&mut self, wi: usize, at: POINT) {
-        let hwnd = self.windows[wi].hwnd;
-        let mut cursor = POINT::default();
-        let near = unsafe { GetCursorPos(&mut cursor) }.is_ok() && (cursor.x - at.x).abs() <= 80 && (cursor.y - at.y).abs() <= 80;
-        if near && button_held() {
+    fn carry_window(&mut self, wi: usize, grab: Torn, event: POINT, live: bool) {
+        let w = &mut self.windows[wi];
+        w.torn = Some(grab);
+        let hwnd = w.hwnd;
+        let pointer = if live { cursor_pos().unwrap_or(event) } else { event };
+        if let Some(at) = window_origin(w, pointer) {
             unsafe {
-                let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(SC_DRAG_MOVE), LPARAM(0));
+                let _ = SetWindowPos(hwnd, None, at.x, at.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
-        } else {
-            self.torn_dropped(wi);
         }
+        if !live {
+            // Posted events must never take control of the real pointer.
+            self.torn_dropped(wi, Some(event));
+            return;
+        }
+
+        // Enter the native move loop with the App borrow released. Wait until
+        // Windows is done snapping and sizing before closing a merged window.
+        after(move || {
+            let start = cursor_pos().unwrap_or(pointer);
+            if button_held() {
+                let pos = (start.x as u16 as isize) | ((start.y as u16 as isize) << 16);
+                unsafe {
+                    SendMessageW(hwnd, WM_SYSCOMMAND, Some(WPARAM(SC_DRAG_MOVE)), Some(LPARAM(pos)));
+                }
+            }
+            let cancelled = button_held() || unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 };
+            let end = if cancelled { None } else { cursor_pos() };
+            dispatch(move |app| {
+                if let Some(wi) = app.window_index(hwnd) {
+                    app.torn_dropped(wi, end);
+                }
+            });
+        });
     }
 
-    /// For a dragged-out tab's window: the Flint window whose tab strip is under the
-    /// dragged tab, and where in it the tab would go (window index, tab index, and
-    /// the marker's position in DIPs along that strip).
-    /// `dx`, `dy`: how far the window is about to move (WM_MOVING comes before the move).
-    fn drop_target(&self, wi: usize, dx: i32, dy: i32) -> Option<(usize, usize, f32)> {
+    /// Target window, insertion slot and marker in DIPs for a screen point.
+    fn drop_target(&self, wi: usize, pt: POINT) -> Option<(usize, usize, f32)> {
         let w = &self.windows[wi];
-        let torn = w.torn?;
         if w.tabs.len() != 1 {
             return None;
         }
         let pinned = w.tabs[0].pinned;
-        let s = w.layout.scale.max(1.0);
-        let r0 = *w.layout.tabs.first()?;
-        let mut pt = POINT { x: ((r0.l + torn.grab_x) * s).round() as i32, y: ((r0.t + torn.grab_y) * s).round() as i32 };
-        unsafe {
-            let _ = ClientToScreen(w.hwnd, &mut pt);
-        }
-        pt.x += dx;
-        pt.y += dy;
         // The topmost other Flint window under that point.
         let mut h = unsafe { GetWindow(w.hwnd, GW_HWNDFIRST) }.ok()?;
         let ti = loop {
@@ -210,21 +231,11 @@ impl App {
             return None;
         }
         let mut c = pt;
-        unsafe {
-            let _ = ScreenToClient(t.hwnd, &mut c);
-        }
-        let ts = l.scale.max(1.0);
-        let (x, y) = (c.x as f32 / ts, c.y as f32 / ts);
-        let on_strip = if l.vertical {
-            x >= 0.0 && x <= l.side.r + 10.0
-        } else {
-            y >= -10.0 && y <= l.tab_row + 10.0
-        };
-        if !on_strip {
+        if !unsafe { ScreenToClient(t.hwnd, &mut c) }.as_bool() {
             return None;
         }
         // Before the first shown tab whose middle is past the point.
-        let pos = if l.vertical { y } else { x };
+        let pos = strip_position(l, c)?;
         let mid = |i: usize| {
             let r = l.tabs[i];
             if l.vertical { (r.t + r.b) / 2.0 } else { (r.l + r.r) / 2.0 }
@@ -249,12 +260,17 @@ impl App {
         Some((ti, at, mark))
     }
 
-    /// A window moved: if it's a dragged-out tab, show where it would land.
-    pub fn torn_moving(&mut self, wi: usize, dx: i32, dy: i32) {
-        if self.windows[wi].torn.is_none() {
-            return;
-        }
-        let target = self.drop_target(wi, dx, dy);
+    /// Correct the native move's offset and show where the tab will land.
+    pub fn torn_moving(&mut self, wi: usize, to: &mut RECT) -> Option<()> {
+        let w = &self.windows[wi];
+        w.torn?;
+        let pointer = cursor_pos()?;
+        let origin = window_origin(w, pointer)?;
+        to.right += origin.x - to.left;
+        to.bottom += origin.y - to.top;
+        to.left = origin.x;
+        to.top = origin.y;
+        let target = self.drop_target(wi, pointer);
         for (i, w) in self.windows.iter_mut().enumerate() {
             let mark = match target {
                 Some((ti, _, m)) if ti == i => Some(m),
@@ -265,23 +281,21 @@ impl App {
                 w.invalidate();
             }
         }
+        Some(())
     }
 
-    /// The mouse let go of a moving window: a dragged-out tab over another window's
-    /// tabs joins that window.
-    pub fn torn_dropped(&mut self, wi: usize) {
-        let target = self.drop_target(wi, 0, 0);
-        let Some(torn) = self.windows[wi].torn.take() else { return };
+    /// A strip under the pointer takes priority over a simultaneous snap.
+    /// Anywhere else, leave Windows' final placement alone.
+    fn torn_dropped(&mut self, wi: usize, pointer: Option<POINT>) {
+        if self.windows[wi].torn.take().is_none() {
+            return;
+        }
         for w in self.windows.iter_mut() {
             if w.drop_mark.take().is_some() {
                 w.invalidate();
             }
         }
-        // Windows snapped it to a screen edge (its size changed): keep it apart.
-        if window_size(self.windows[wi].hwnd) != torn.size {
-            return;
-        }
-        if let Some((to, at, _)) = target {
+        if let Some((to, at, _)) = pointer.and_then(|pt| self.drop_target(wi, pt)) {
             self.join_window(wi, to, at);
         }
     }
@@ -319,5 +333,39 @@ impl App {
             let _ = SetForegroundWindow(to_hwnd);
         }
         self.mark_session_dirty();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::RectF;
+
+    #[test]
+    fn regrab_keeps_the_original_spot_under_the_pointer_in_both_directions() {
+        let l = Layout { scale: 1.5, tabs: vec![RectF::new(8.0, 7.0, 248.0, 40.0)], ..Default::default() };
+        let grab = Torn { grab_x: 90.0, grab_y: 13.0 };
+        let border = POINT { x: 12, y: 0 };
+        for y in [420, 360, 100, 0, 85] {
+            let origin = grab.origin(&l, border, POINT { x: -800, y }).unwrap();
+            assert_eq!((origin.x, origin.y), (-959, y - 30));
+        }
+    }
+
+    #[test]
+    fn drop_on_maximized_strip_or_just_below_it_but_not_at_tear_off() {
+        let l = Layout { scale: 1.5, tab_row: 34.0, ..Default::default() };
+        for y in [0, 28, 51, 72] {
+            assert_eq!(strip_position(&l, POINT { x: 600, y }), Some(400.0));
+        }
+        assert_eq!(strip_position(&l, POINT { x: 600, y: 96 }), None);
+    }
+
+    #[test]
+    fn vertical_drop_uses_sidebar_instead_of_toolbar_or_page() {
+        let l = Layout { scale: 2.0, vertical: true, side: RectF::new(0.0, 44.0, 200.0, 600.0), ..Default::default() };
+        assert_eq!(strip_position(&l, POINT { x: 424, y: 300 }), Some(150.0));
+        assert_eq!(strip_position(&l, POINT { x: 100, y: 50 }), None);
+        assert_eq!(strip_position(&l, POINT { x: 480, y: 300 }), None);
     }
 }

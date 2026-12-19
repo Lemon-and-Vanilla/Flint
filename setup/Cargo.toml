@@ -1,6 +1,6 @@
 [package]
 name = "flint-setup"
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 description = "Flint Setup: installs Flint for the current user"
 
